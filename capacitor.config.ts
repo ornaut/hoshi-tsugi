@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.kokilux.hoshitsugi',
+  appId: 'com.ornaut.hoshitsugi',
   appName: '星継',
   webDir: 'release',
   android: {

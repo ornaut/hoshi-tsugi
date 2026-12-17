@@ -72,7 +72,7 @@
 
 ## 連絡先
 
-デベロッパー名: kokilux  
-メール: Play Console 登録時のアドレス  
-サイト: https://github.com/kokilux/hoshi-tsugi  
+デベロッパー名: ornaut<br>
+メール: Play Console 登録時のアドレス<br>
+サイト: https://github.com/ornaut/hoshi-tsugi<br>
 ポリシー URL: `privacy.html` を GitHub Pages 等で公開した https

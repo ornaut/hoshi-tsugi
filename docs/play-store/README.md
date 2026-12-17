@@ -1,6 +1,10 @@
 # Google Play 公開キット — 星継
 
-目標: **2026-12-24** までに本番公開。個人アカウントなら閉鎖テスト 12 人 × 14 日が律速。
+優先順位: **Apple App Store 先行**（2026-12-14 決定）。Android 公開目標は保留し、旧目標の 2026-12-24 は適用しない。iOS 公開後にこの計画を再開する。
+
+Apple 側の進捗: [`docs/app-store/README.md`](../app-store/README.md)。
+
+個人アカウントで新規公開する場合は、閉鎖テスト 12 人 × 14 日が追加の律速。
 
 詳細ロードマップは Notion「星継 — マーケティング・制作記録」の子ページ
 [Android 1ヶ月 公開ロードマップ](https://app.notion.com/p/Android-1-2026-11-24-12-24-422cf8d45a56817f9dcfd09bf18ad392)。
@@ -10,7 +14,7 @@
 | 項目 | 値 |
 | --- | --- |
 | アプリ名 | 星継 |
-| applicationId | `com.kokilux.hoshitsugi`（一度出したら変更不可） |
+| applicationId | `com.ornaut.hoshitsugi`（一度出したら変更不可） |
 | 成果物 | AAB（新規 APK 不可） |
 | targetSdk | 36（Android 16。2026-08-31 以降の phone/tablet 必須） |
 | 向き | 縦固定 |
@@ -52,7 +56,7 @@ Java 17 + Android Studio が必要。このサンドボックスには無い。
 ```bash
 npm install
 npx cap add android
-npm run cap:sync
+npm run cap:sync:android
 npx cap open android
 ```
 

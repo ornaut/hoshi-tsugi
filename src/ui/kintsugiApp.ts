@@ -612,6 +612,7 @@ export class KintsugiApp {
           <button class="home-link dim" id="btn-nights" data-testid="btn-nights">図譜</button>
           <button class="home-link dim" id="btn-records">記録</button>
           <button class="home-link dim privacy-link" id="btn-privacy">プライバシー</button>
+          <a class="home-link dim" id="btn-support" href="./support.html">サポート・お問い合わせ</a>
           ${returned ? '<button class="home-link dim" id="btn-rewatch-atlas">還った夜</button>' : ''}
         </div>
       </div>
@@ -650,15 +651,15 @@ export class KintsugiApp {
           <div class="menu-title">プライバシー</div>
           <div class="menu-spacer"></div>
         </div>
-        <p class="menu-lead">星継はいま、端末の中だけに記録を置きます。アカウントは作りません。</p>
+        <p class="menu-lead">星継は、ゲームの進行と設定を端末内に保存します。アカウント登録はありません。</p>
         <div class="record-list privacy-points">
           <div><span>保存</span><strong>端末内のみ</strong></div>
-          <div><span>通信</span><strong>ゲーム本体はしない</strong></div>
-          <div><span>広告</span><strong>未搭載（予定）</strong></div>
-          <div><span>子ども向け</span><strong>対象外</strong></div>
+          <div><span>通信</span><strong>ゲーム中の送信なし</strong></div>
+          <div><span>広告・解析</span><strong>未搭載</strong></div>
+          <div><span>アカウント</span><strong>不要</strong></div>
         </div>
-        <p class="menu-lead">Google Play 公開後、広告（AdMob）を入れるときは、広告 ID と同意画面を追加し、この文面を更新します。全文はアプリ同梱の privacy.html とストアのポリシー URL に置きます。</p>
-        <a class="home-link dim" href="./privacy.html" target="_blank" rel="noopener">全文を開く</a>
+        <p class="menu-lead">サポート窓口を利用する場合は、案内先のプライバシーポリシーをご確認ください。ゲームの記録を送信することはありません。</p>
+        <a class="home-link dim" href="./privacy.html">プライバシーポリシー全文</a>
       </div>
     `);
     this.frame.querySelector('#btn-back-home')?.addEventListener('click', () => this.renderMenu('home'));

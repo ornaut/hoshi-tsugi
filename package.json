@@ -9,11 +9,14 @@
     "demo": "tsx scripts/record-demo.ts",
     "sim": "tsx scripts/clear-check.ts",
     "playtest": "tsx scripts/playwright-playtest.ts",
-    "cap:sync": "vite build && npx cap sync android",
+    "cap:sync": "npm run build && npx cap sync",
+    "cap:sync:ios": "npm run build && npx cap sync ios",
+    "cap:sync:android": "npm run build && npx cap sync android",
+    "cap:open:ios": "npx cap open ios",
     "store:graphic": "tsx scripts/make-feature-graphic.ts"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.6.2",
+    "@capacitor/cli": "^8.7.1",
     "@napi-rs/canvas": "^1.2.0",
     "playwright": "^1.49.0",
     "tsx": "^4.19.2",
@@ -22,7 +25,8 @@
   },
   "dependencies": {
     "@capacitor/app": "^8.1.2",
-    "@capacitor/core": "^8.6.2",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/ios": "^8.7.1",
     "@fontsource/cormorant-garamond": "^5.3.0",
     "@fontsource/eb-garamond": "^5.3.0",
     "@fontsource/ibm-plex-sans-jp": "^5.3.1",

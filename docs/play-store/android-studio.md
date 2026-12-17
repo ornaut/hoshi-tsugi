@@ -40,5 +40,5 @@ AdMob 導入時に Play Services Ads と UMP を足し、Data safety を B 案�
 
 ## プライバシー URL
 
-`public/privacy.html` を GitHub Pages（`kokilux.github.io/hoshi-tsugi/privacy.html`）か同等の https に置き、
+`public/privacy.html` を GitHub Pages（`ornaut.github.io/hoshi-tsugi/privacy.html`）か同等の https に置き、
 Console の「プライバシー ポリシー」とアプリ内「全文を開く」を同じ URL にする。
