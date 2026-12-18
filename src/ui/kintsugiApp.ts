@@ -200,7 +200,8 @@ export class KintsugiApp {
         this.lastClearedStage = stageCleared;
         this.noteProgress(stageCleared + 1, maxChain);
         this.rollThreeAbilities(stageCleared);
-        this.renderAwakeningModal(stageCleared);
+        if (this.choices.length) this.renderAwakeningModal(stageCleared);
+        else this.engine.proceedAfterAwakening();
       },
       onVesselBroken: (stageReached, longestChain) => {
         this.noteProgress(stageReached, longestChain);
@@ -287,7 +288,7 @@ export class KintsugiApp {
     this.engine.beginRun(startStage, false, {
       clear: this.record.peakClearPearls,
       orbs: this.record.peakOrbPearls,
-    });
+    }, this.run?.ranks);
   }
 
   private requestNewNight(stage: number): void {
@@ -300,7 +301,7 @@ export class KintsugiApp {
       <div class="prologue-veil">
         <div class="home-main">
           <div class="menu-title">「${getStageBlueprint(stage).title}」を始めますか？</div>
-          <p>保存中の「${getStageBlueprint(this.run.stage).title}」の途中経過を置き換えます。</p>
+          <p>保存中の「${getStageBlueprint(this.run.stage).title}」の途中経過を置き換えます。獲得した能力は引き継ぎます。</p>
         </div>
         <div class="home-actions">
           <button class="prologue-trigger-btn" id="keep-run">戻る</button>
@@ -888,9 +889,6 @@ export class KintsugiApp {
     };
 
     const mixed = shuffle(eligible);
-    if (mixed.length === 0) {
-      mixed.push(ABILITIES[0]);
-    }
     this.choices = mixed.slice(0, 3);
   }
 

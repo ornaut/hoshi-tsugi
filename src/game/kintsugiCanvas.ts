@@ -496,7 +496,8 @@ export class KintsugiCanvasEngine {
   public beginRun(
     startStage = 1,
     fireImmediately = false,
-    pearlFloor?: { clear: number; orbs: number }
+    pearlFloor?: { clear: number; orbs: number },
+    carriedRanks?: RunSnapshot['ranks']
   ): void {
     this.stage = Math.max(1, startStage);
     this.awakeningSeals = 0;
@@ -516,7 +517,7 @@ export class KintsugiCanvasEngine {
     this.pearlFloorOrbs = Math.max(this.pearlFloorOrbs, this.collectedOrbPearls);
     this.pendingAwakening = false;
     this.fastForward = false;
-    this.ranks = emptyRanks();
+    this.ranks = { ...emptyRanks(), ...carriedRanks };
     this.cradleX = TABLET_W * 0.5;
     this.setupStage(this.stage);
     this.cb.onPrologueDismissed();

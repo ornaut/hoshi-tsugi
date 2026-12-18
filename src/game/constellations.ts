@@ -127,16 +127,15 @@ export interface MagnitudeGrade {
   mag: number;
 }
 
-const MAGNITUDE_RATIOS = [0.5, 1, 1.5, 2.5, 3.5, 5, 7, 9];
+const MAGNITUDE_RATIOS = [1.5, 2, 3, 4, 6, 10, 15];
 
 export function magnitudeMilestones(pearlCount: number): number[] {
   return MAGNITUDE_RATIOS.map(ratio => Math.ceil(Math.max(1, pearlCount) * ratio));
 }
 
 export function magnitudeOf(chain: number, pearlCount = 6): MagnitudeGrade {
-  const [vi, v, iv, iii, ii, i, zero, nova] = magnitudeMilestones(pearlCount);
+  const [vi, v, iv, iii, ii, i, nova] = magnitudeMilestones(pearlCount);
   if (chain >= nova) return { jp: '超新星', la: 'SUPERNOVA', mag: -4 };
-  if (chain >= zero) return { jp: '零等星', la: 'MAGNITUDO 0', mag: 0 };
   if (chain >= i) return { jp: '一等星', la: 'MAGNITUDO I', mag: 1 };
   if (chain >= ii) return { jp: '二等星', la: 'MAGNITUDO II', mag: 2 };
   if (chain >= iii) return { jp: '三等星', la: 'MAGNITUDO III', mag: 3 };
