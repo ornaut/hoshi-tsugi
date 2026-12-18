@@ -8,6 +8,7 @@ import {
   plateSeason,
   type GeometryKind,
 } from './constellations';
+import { RECORD_KEY, RUN_KEY, readGameSave, writeGameSave } from '../native/gameSave';
 import { stageCaption, type VisualTheme } from './visualTheme';
 
 export type { VisualTheme } from './visualTheme';
@@ -392,8 +393,6 @@ export interface StageClearInfo {
   nextPearlDamage: bigint;
 }
 
-const STORAGE_KEY = 'hoshitsugi_kintsugi_record_v5';
-const RUN_KEY = 'hoshitsugi_kintsugi_run_v1';
 const LEDGER_CAP = 24;
 
 export function emptyRanks(): Record<AbilityId, number> {
@@ -428,10 +427,7 @@ export function emptyRecord(): KintsugiRecord {
 
 export function loadRecord(): KintsugiRecord {
   try {
-    const raw =
-      localStorage.getItem(STORAGE_KEY) ??
-      localStorage.getItem('hoshitsugi_kintsugi_record_v4') ??
-      localStorage.getItem('hoshitsugi_kintsugi_record_v3');
+    const raw = readGameSave(RECORD_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
@@ -500,7 +496,7 @@ export function noteClear(rec: KintsugiRecord, info: StageClearInfo): {
 
 export function saveRecord(rec: KintsugiRecord): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(rec));
+    writeGameSave(RECORD_KEY, JSON.stringify(rec));
   } catch {
     // ignore
   }
@@ -508,7 +504,7 @@ export function saveRecord(rec: KintsugiRecord): void {
 
 export function loadRun(): RunSnapshot | null {
   try {
-    const raw = localStorage.getItem(RUN_KEY);
+    const raw = readGameSave(RUN_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed?.stage) return null;
@@ -530,7 +526,7 @@ export function loadRun(): RunSnapshot | null {
 
 export function saveRun(snap: RunSnapshot): void {
   try {
-    localStorage.setItem(RUN_KEY, JSON.stringify(snap));
+    writeGameSave(RUN_KEY, JSON.stringify(snap));
   } catch {
     // ignore
   }
@@ -538,7 +534,7 @@ export function saveRun(snap: RunSnapshot): void {
 
 export function clearRun(): void {
   try {
-    localStorage.removeItem(RUN_KEY);
+    writeGameSave(RUN_KEY, null);
   } catch {
     // ignore
   }
