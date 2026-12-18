@@ -278,7 +278,7 @@ export class KintsugiApp {
     this.renderMenu('home');
   }
 
-  private startNewNight(startStage: number): void {
+  private startNewNight(startStage: number, carriedRanks?: RunSnapshot['ranks']): void {
     sound.unlock();
     sound.playKintsugiConvergence();
     this.engine.showFirstAimHint = this.record.runsPlayed === 0 && startStage === 1;
@@ -289,12 +289,12 @@ export class KintsugiApp {
     this.engine.beginRun(startStage, false, {
       clear: this.record.peakClearPearls,
       orbs: this.record.peakOrbPearls,
-    }, this.run?.ranks);
+    }, carriedRanks);
   }
 
-  private requestNewNight(stage: number): void {
+  private requestNewNight(stage: number, carriedRanks?: RunSnapshot['ranks']): void {
     if (!this.run) {
-      this.startNewNight(stage);
+      this.startNewNight(stage, carriedRanks);
       return;
     }
     const from = this.menu;
@@ -302,7 +302,7 @@ export class KintsugiApp {
       <div class="prologue-veil">
         <div class="home-main">
           <div class="menu-title">「${getStageBlueprint(stage).title}」を始めますか？</div>
-          <p>保存中の「${getStageBlueprint(this.run.stage).title}」の途中経過を置き換えます。獲得した能力は引き継ぎます。</p>
+          <p>保存中の「${getStageBlueprint(this.run.stage).title}」の途中経過を置き換えます。${carriedRanks ? '獲得した能力は引き継ぎます。' : 'すべての能力がランク0に戻ります。'}</p>
         </div>
         <div class="home-actions">
           <button class="prologue-trigger-btn" id="keep-run">戻る</button>
@@ -311,7 +311,7 @@ export class KintsugiApp {
       </div>
     `);
     this.frame.querySelector('#keep-run')?.addEventListener('click', () => this.renderMenu(from));
-    this.frame.querySelector('#replace-run')?.addEventListener('click', () => this.startNewNight(stage));
+    this.frame.querySelector('#replace-run')?.addEventListener('click', () => this.startNewNight(stage, carriedRanks));
   }
 
   private continueRun(): void {
@@ -773,7 +773,7 @@ export class KintsugiApp {
       btn.addEventListener('click', () => {
         const n = Number((btn as HTMLElement).dataset.night);
         if (!n || !isNightUnlocked(n, this.record)) return;
-        this.requestNewNight(n);
+        this.requestNewNight(n, this.run?.ranks);
       });
     });
   }
