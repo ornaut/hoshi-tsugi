@@ -73,12 +73,12 @@ type Eng = {
   cradleX: number;
   aimAngle: number;
   fastForward: boolean;
-  vessels: Array<{ x: number; y: number; hp: number; indestructible?: boolean }>;
-  guardian: { hp: number } | null;
+  vessels: Array<{ x: number; y: number; hp: bigint; indestructible?: boolean }>;
+  guardian: { hp: bigint } | null;
   beginRun: (n: number, fire: boolean) => void;
   releaseGoldenPearls: () => void;
   getBasePearlCount: () => number;
-  getCurrentPearlDamage: () => number;
+  getCurrentPearlDamage: () => bigint;
 };
 
 function aimAt(e: Eng, volley: number): void {

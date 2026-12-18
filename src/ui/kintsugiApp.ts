@@ -9,6 +9,7 @@ import {
   clearRun,
   constellationForStage,
   getStageBlueprint,
+  formatCombatValue,
   CAMPAIGN_LENGTH,
   isBossStage,
   isCampaignFinale,
@@ -594,7 +595,7 @@ export class KintsugiApp {
           : `${grade.jp} · ${hud.chainCount}結星`;
       } else if (hud.phase === 'AIMING' || hud.phase === 'TRANSITION') {
         chainEl.textContent =
-          hud.pearlDamage > 1 ? `×${hud.basePearlCount}　${hud.pearlDamage}` : `×${hud.basePearlCount}`;
+          hud.pearlDamage > 1 ? `×${hud.basePearlCount}　${formatCombatValue(hud.pearlDamage)}` : `×${hud.basePearlCount}`;
       } else {
         chainEl.textContent = '';
       }
@@ -852,7 +853,7 @@ export class KintsugiApp {
           </div>
           ${
             info.nextPearlDamage > info.pearlDamage
-              ? `<div class="clear-wound">傷 ${info.pearlDamage} → ${info.nextPearlDamage}</div>`
+              ? `<div class="clear-wound">傷 ${formatCombatValue(info.pearlDamage)} → ${formatCombatValue(info.nextPearlDamage)}</div>`
               : ''
           }
           <div class="clear-metrics slim">

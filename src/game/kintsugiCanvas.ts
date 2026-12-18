@@ -17,6 +17,8 @@ import {
   isCampaignFinale,
   isConstellationStage,
   stagePearlDamage,
+  scaleCombatValue,
+  formatCombatValue,
 } from './kintsugiData';
 import {
   atlasFigure,
@@ -52,8 +54,8 @@ export interface PorcelainVessel {
   vx: number;
   targetY: number;
   radius: number;
-  hp: number;
-  maxHp: number;
+  hp: bigint;
+  maxHp: bigint;
   hitFlash: number;
   scalePop: number;
   cracks: CrackBranch[];
@@ -73,8 +75,8 @@ export interface PearlOrb {
 
 export interface BossArmorSegment {
   index: number;
-  hp: number;
-  maxHp: number;
+  hp: bigint;
+  maxHp: bigint;
   hitFlash: number;
   scalePop: number;
 }
@@ -90,8 +92,8 @@ export interface GuardianEntity {
   vx: number;
   coreR: number;
   armorR: number;
-  hp: number;
-  maxHp: number;
+  hp: bigint;
+  maxHp: bigint;
   rotPrimary: number;
   rotSecondary: number;
   breathPhase: number;
@@ -230,7 +232,7 @@ export interface KintsugiHudState {
   chainCount: number;
   activePearlCount: number;
   basePearlCount: number;
-  pearlDamage: number;
+  pearlDamage: bigint;
   guardianTitle: string | null;
   guardianSubtitle: string | null;
   guardianRatio: number;
@@ -595,9 +597,9 @@ export class KintsugiCanvasEngine {
     this.pearlFloorOrbs = Math.max(this.pearlFloorOrbs, this.collectedOrbPearls);
   }
 
-  public getCurrentPearlDamage(): number {
+  public getCurrentPearlDamage(): bigint {
     let dmg = stagePearlDamage(this.stage);
-    if (this.ranks.bounce_split >= 5 && magnitudeOf(this.chainCount, this.launchTotalThisVolley).mag === -4) dmg *= 2;
+    if (this.ranks.bounce_split >= 5 && magnitudeOf(this.chainCount, this.launchTotalThisVolley).mag === -4) dmg *= 2n;
     return dmg;
   }
 
@@ -707,7 +709,7 @@ export class KintsugiCanvasEngine {
     const ids: number[] = [];
     fig.stars.forEach((star) => {
       const p = this.mapStar(star.x, star.y);
-      const hp = Math.round(bp.baseHp * (star.armored ? 1.7 : star.vermilion ? 0.8 : 1));
+      const hp = scaleCombatValue(bp.baseHp, star.armored ? 1.7 : star.vermilion ? 0.8 : 1);
       this.addVessel(
         p.x,
         p.y,
@@ -730,7 +732,7 @@ export class KintsugiCanvasEngine {
       this.addVessel(
         p.x,
         p.y,
-        Math.max(3, Math.round(bp.baseHp * 0.9)),
+        scaleCombatValue(bp.baseHp, 0.9, 3n),
         extra.vermilion ? 'DIAMOND' : extra.armored ? 'OCTAGON' : 'HEXAGON',
         Boolean(extra.vermilion),
         Boolean(extra.armored),
@@ -764,7 +766,7 @@ export class KintsugiCanvasEngine {
         this.addVessel(
           p.x,
           p.y,
-          Math.max(3, Math.round(bp.baseHp * (extra.armored ? 1.15 : 0.85))),
+          scaleCombatValue(bp.baseHp, extra.armored ? 1.15 : 0.85, 3n),
           extra.vermilion ? 'DIAMOND' : extra.armored ? 'OCTAGON' : 'HEXAGON',
           Boolean(extra.vermilion),
           Boolean(extra.armored),
@@ -786,8 +788,8 @@ export class KintsugiCanvasEngine {
   private buildGuardianBoss(bp: StageBlueprint): void {
     const bossIdx = Math.floor(Math.max(0, bp.stage / 12 - 1)) % BOSS_ARCHETYPES.length;
     const arch = BOSS_ARCHETYPES[bossIdx];
-    const coreHp = Math.round(bp.baseHp * (bp.stage <= 12 ? 4.4 : 5.4));
-    const segHp = Math.max(7, Math.round(bp.baseHp * 0.8));
+    const coreHp = scaleCombatValue(bp.baseHp, bp.stage <= 12 ? 4.4 : 5.4);
+    const segHp = scaleCombatValue(bp.baseHp, 0.8, 7n);
 
     const segments: BossArmorSegment[] = [];
     for (let i = 0; i < arch.armorCount; i++) {
@@ -825,14 +827,14 @@ export class KintsugiCanvasEngine {
 
     // Upper canopy — also descends, so the board keeps pressing the shop floor
     for (const c of [1, 2, 3, 4]) {
-      this.addVessel(this.colX(c), 68, Math.round(bp.baseHp * 0.72), 'OCTAGON', false, false, 0);
+      this.addVessel(this.colX(c), 68, scaleCombatValue(bp.baseHp, 0.72), 'OCTAGON', false, false, 0);
     }
     // Flanking vermilion — they walk the threshold too
     for (const c of [0, 5]) {
-      this.addVessel(this.colX(c), 168, Math.round(bp.baseHp * 0.5), 'DIAMOND', true, false, 0);
+      this.addVessel(this.colX(c), 168, scaleCombatValue(bp.baseHp, 0.5), 'DIAMOND', true, false, 0);
     }
     for (const c of [1, 4]) {
-      this.addVessel(this.colX(c), 236, Math.round(bp.baseHp * 0.62), 'HEXAGON', false, false, 0);
+      this.addVessel(this.colX(c), 236, scaleCombatValue(bp.baseHp, 0.62), 'HEXAGON', false, false, 0);
     }
     this.addOrb(this.colX(0), 108, 1);
     this.addOrb(this.colX(5), 108, 1);
@@ -843,7 +845,7 @@ export class KintsugiCanvasEngine {
       this.addVessel(
         p.x,
         Math.min(92, p.y),
-        Math.round(bp.baseHp * 0.55),
+        scaleCombatValue(bp.baseHp, 0.55),
         i % 2 === 0 ? 'DISC' : 'HEXAGON',
         false,
         false,
@@ -875,7 +877,7 @@ export class KintsugiCanvasEngine {
       this.addVessel(
         p.x,
         p.y,
-        Math.round(bp.baseHp * (star.hpMul ?? 1) * (vermilion ? 0.8 : 1)),
+        scaleCombatValue(bp.baseHp, (star.hpMul ?? 1) * (vermilion ? 0.8 : 1)),
         shape,
         vermilion,
         armored,
@@ -913,7 +915,7 @@ export class KintsugiCanvasEngine {
   private addVessel(
     x: number,
     targetY: number,
-    hp: number,
+    hp: bigint,
     shape: VesselShape,
     isVermilion: boolean,
     isArmored: boolean,
@@ -922,7 +924,7 @@ export class KintsugiCanvasEngine {
     indestructible = false
   ): void {
     const sealed = Boolean(indestructible);
-    const finalHp = sealed ? 999 : Math.max(3, hp);
+    const finalHp = sealed ? 999n : hp < 3n ? 3n : hp;
     const radius = sealed ? 16.4 : isObstacle ? 14.2 : isArmored ? 22.8 : 20.8;
     this.vessels.push({
       id: this.nextId++,
@@ -948,7 +950,7 @@ export class KintsugiCanvasEngine {
   private addEclipseStone(nx: number, ny: number): void {
     const p = this.mapStar(nx, ny);
     if (this.vessels.some((v) => Math.hypot(v.x - p.x, v.y - p.y) < 40)) return;
-    this.addVessel(p.x, p.y, 999, 'OCTAGON', false, true, 0, true, true);
+    this.addVessel(p.x, p.y, 999n, 'OCTAGON', false, true, 0, true, true);
   }
 
   private breakableCount(): number {
@@ -1485,7 +1487,7 @@ export class KintsugiCanvasEngine {
         s.dmgTickTimer -= dt;
         if (s.dmgTickTimer <= 0) {
           s.dmgTickTimer = 0.14;
-          const seamDmg = (this.ranks.kintsugi_slash >= 5 ? 2 : 1) * this.getCurrentPearlDamage();
+          const seamDmg = (this.ranks.kintsugi_slash >= 5 ? 2n : 1n) * this.getCurrentPearlDamage();
           const snapVessels = [...this.vessels];
           for (const v of snapVessels) {
             if (!v || v.hp <= 0) continue;
@@ -1711,7 +1713,7 @@ export class KintsugiCanvasEngine {
             this.spawnImpactSparks(p.x, p.y, false);
             break;
           }
-          const hitDmg = baseDmg + p.bonusNextHit;
+          const hitDmg = baseDmg + BigInt(p.bonusNextHit);
           p.bonusNextHit = 0;
           const willKill = v.hp <= hitDmg;
           const shouldPierce = willKill && p.piercesLeft > 0;
@@ -1776,7 +1778,7 @@ export class KintsugiCanvasEngine {
    * 1. Checks each intact Porcelain Armor Plate / Blooming Lotus Sword-Petal / Obelisk!
    * 2. Checks the central True Core (`真核`)!
    */
-  private collidePearlWithBoss(p: GoldenPearl, baseDmg: number): boolean {
+  private collidePearlWithBoss(p: GoldenPearl, baseDmg: bigint): boolean {
     const g = this.guardian;
     if (!g) return false;
 
@@ -1811,7 +1813,7 @@ export class KintsugiCanvasEngine {
         p.vy = ny * curSpd;
         p.bounces++;
 
-        const hitDmg = baseDmg + p.bonusNextHit;
+        const hitDmg = baseDmg + BigInt(p.bonusNextHit);
         p.bonusNextHit = 0;
         seg.hp -= hitDmg;
         seg.hitFlash = 1;
@@ -1836,7 +1838,7 @@ export class KintsugiCanvasEngine {
           sound.playPorcelainShatter(true);
           this.spawnWhisper(sx, sy - 8, '欠けた', this.skin.gold, 12);
           this.spawnEphemeralBurstPearls(sx, sy, 2);
-          const fractureShock = Math.max(8, Math.round(g.maxHp * 0.09));
+          const fractureShock = scaleCombatValue(g.maxHp, 0.09, 8n);
           this.strikeGuardianCore(fractureShock, g.x, g.y, false);
         }
         this.checkGoldLightningProc(sx, sy, -1);
@@ -1856,7 +1858,7 @@ export class KintsugiCanvasEngine {
       p.vy = ny * curSpd;
       p.bounces++;
 
-      const hitDmg = baseDmg + p.bonusNextHit;
+      const hitDmg = baseDmg + BigInt(p.bonusNextHit);
       p.bonusNextHit = 0;
       this.strikeGuardianCore(hitDmg, p.x, p.y, true);
       this.checkGoldLightningProc(p.x, p.y, -1);
@@ -1876,7 +1878,7 @@ export class KintsugiCanvasEngine {
     this.lightningHitCounter = 0;
 
     const maxTargets = [0, 1, 1, 2, 3, 4][Math.min(5, rank)];
-    const boltDmg = ([0, 2, 4, 4, 6, 9][Math.min(5, rank)] ?? 0) * Math.max(1, Math.round(this.getCurrentPearlDamage() * 0.5));
+    const boltDmg = BigInt([0, 2, 4, 4, 6, 9][Math.min(5, rank)] ?? 0) * scaleCombatValue(this.getCurrentPearlDamage(), 0.5);
 
     const candidates = this.vessels
       .filter((v) => v.hp > 0 && v.id !== excludeId)
@@ -1919,7 +1921,7 @@ export class KintsugiCanvasEngine {
     });
   }
 
-  private strikeVessel(v: PorcelainVessel, dmg: number, isVermilionAccent: boolean): void {
+  private strikeVessel(v: PorcelainVessel, dmg: bigint, isVermilionAccent: boolean): void {
     if (!v || v.hp <= 0 || v.indestructible) return;
 
     v.hp -= dmg;
@@ -1954,14 +1956,14 @@ export class KintsugiCanvasEngine {
 
       if (wasVermilion) {
         this.hitStopTimer = Math.max(this.hitStopTimer, 0.016);
-        const waveDmg = Math.max(2, Math.round(this.getCurrentPearlDamage() * 2));
+        const waveDmg = 2n * this.getCurrentPearlDamage();
         this.unleashKintsugiWave(vx, vy, 58, waveDmg, this.skin.vermilion);
       } else if (this.ranks.chain_burst > 0) {
         const cbRank = this.ranks.chain_burst;
         if (cbRank >= 4) {
           this.spawnEphemeralBurstPearls(vx, vy, cbRank >= 5 ? 2 : 1);
         }
-        const echoDmg = ([0, 1, 2, 4, 6, 9][Math.min(5, cbRank)] ?? 0) * Math.max(1, Math.round(this.getCurrentPearlDamage() * 0.45));
+        const echoDmg = BigInt([0, 1, 2, 4, 6, 9][Math.min(5, cbRank)] ?? 0) * scaleCombatValue(this.getCurrentPearlDamage(), 0.45);
         const echoR = cbRank >= 3 ? 86 : 70;
         this.unleashKintsugiWave(vx, vy, echoR, echoDmg, this.skin.gold);
       }
@@ -1972,7 +1974,7 @@ export class KintsugiCanvasEngine {
     cx: number,
     cy: number,
     radius: number,
-    dmg: number,
+    dmg: bigint,
     color: string
   ): void {
     this.ripples.push({
@@ -2004,7 +2006,7 @@ export class KintsugiCanvasEngine {
   }
 
   private strikeGuardianCore(
-    dmg: number,
+    dmg: bigint,
     hx: number,
     hy: number,
     isDirectCore: boolean
@@ -2496,7 +2498,7 @@ export class KintsugiCanvasEngine {
       pearlDamage: this.getCurrentPearlDamage(),
       guardianTitle: this.guardian ? this.guardian.title : null,
       guardianSubtitle: this.guardian ? this.guardian.subtitle : null,
-      guardianRatio: this.guardian ? Math.max(0, this.guardian.hp / this.guardian.maxHp) : 0,
+      guardianRatio: this.guardian ? Math.max(0, Number(this.guardian.hp) / Number(this.guardian.maxHp)) : 0,
       guardianTurnsLeft: this.getGuardianTurnsUntilBreach(),
       acquiredBadges: badges,
     });
@@ -3063,7 +3065,7 @@ export class KintsugiCanvasEngine {
       if (seg.hp <= 0) continue;
 
       const ang = g.rotPrimary + (k / total) * Math.PI * 2;
-      const dmgRatio = 1 - Math.max(0, seg.hp / seg.maxHp);
+      const dmgRatio = 1 - Math.max(0, Number(seg.hp) / Number(seg.maxHp));
 
       ctx.save();
       ctx.rotate(ang);
@@ -3176,7 +3178,7 @@ export class KintsugiCanvasEngine {
       if (seg.hp <= 0) continue;
 
       const ang = g.rotPrimary + (k / total) * Math.PI * 2;
-      const dmgRatio = 1 - Math.max(0, seg.hp / seg.maxHp);
+      const dmgRatio = 1 - Math.max(0, Number(seg.hp) / Number(seg.maxHp));
 
       ctx.save();
       ctx.rotate(ang);
@@ -3358,7 +3360,7 @@ export class KintsugiCanvasEngine {
     ctx.font = this.font('500', 14);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${Math.max(0, g.hp)}`, 0, 1);
+    ctx.fillText(formatCombatValue(g.hp > 0n ? g.hp : 0n), 0, 1);
   }
 
   private traceChartStar(
@@ -3468,7 +3470,7 @@ export class KintsugiCanvasEngine {
     ctx.scale(v.scalePop, v.scalePop);
 
     const r = v.radius;
-    const damageRatio = 1 - Math.max(0, v.hp / v.maxHp);
+    const damageRatio = 1 - Math.max(0, Number(v.hp) / Number(v.maxHp));
     const s = this.skin;
     const hit = v.hitFlash;
     const obstacle = Boolean(v.isObstacle);
@@ -3672,9 +3674,9 @@ export class KintsugiCanvasEngine {
     ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const n = String(v.hp);
+    const n = formatCombatValue(v.hp);
     ctx.font = this.font('600', n.length >= 3 ? 11 : n.length >= 2 ? 13 : 15, false);
-    ctx.fillText(n, 0, 0.5);
+    ctx.fillText(n, 0, 0.5, r * 1.5);
 
     ctx.restore();
   }

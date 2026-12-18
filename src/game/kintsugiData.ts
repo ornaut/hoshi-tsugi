@@ -220,7 +220,7 @@ export interface StageBlueprint {
   archetype: FormationArchetype;
   tier: StageTier;
   geometry: GeometryKind | null;
-  baseHp: number;
+  baseHp: bigint;
 }
 
 export const SEALS_PER_AWAKENING = 3;
@@ -250,21 +250,38 @@ export function constellationClearsBefore(stage: number): number {
   return Math.max(0, Math.floor((Math.max(1, stage) - 1) / 3));
 }
 
-/** 傷はゆっくり段で上がる。耐久は傷と、その図で想定する珠の数に追従する。 */
-export function stagePearlDamage(stage: number): number {
-  if (stage <= 4) return 1;
-  return 1 + Math.floor((stage - 2) / 3);
+// 第1図は1、第2図は2。終盤でも一の位まで保持する。
+const damageByStage = [0n, 1n, 2n];
+export function stagePearlDamage(stage: number): bigint {
+  const index = Math.max(1, Math.min(CAMPAIGN_LENGTH + 1, Math.floor(stage)));
+  while (damageByStage.length <= index) {
+    const n = damageByStage.length;
+    damageByStage.push(damageByStage[n - 1] + damageByStage[n - 2]);
+  }
+  return damageByStage[index];
 }
 
-export function expectedPearlCount(stage: number): number {
-  return 6 + constellationClearsBefore(stage);
+export function stageBaseHp(stage: number): bigint {
+  return 9n * stagePearlDamage(stage);
 }
 
-export function stageBaseHp(stage: number): number {
-  const dmg = stagePearlDamage(stage);
-  const shots = 8 + Math.ceil(stage / 2);
-  const volley = expectedPearlCount(stage) / 6;
-  return Math.round(dmg * shots * volley);
+// All durability and ability coefficients are specified to four decimal places or fewer.
+export function scaleCombatValue(value: bigint, factor: number, minimum = 1n): bigint {
+  const numerator = BigInt(Math.round(factor * 10000));
+  const scaled = (value * numerator + 5000n) / 10000n;
+  return scaled < minimum ? minimum : scaled;
+}
+
+const largeUnits = ['', '万', '億', '兆', '京', '垓', '秭', '穣', '溝', '澗', '正', '載', '極', '恒河沙', '阿僧祇'];
+
+export function formatCombatValue(value: bigint): string {
+  if (value <= 1000n) return value.toLocaleString('ja-JP');
+  const digits = value.toString();
+  const exponent = digits.length - 1;
+  const unit = largeUnits[Math.floor(exponent / 4)];
+  if (unit === undefined) return `${digits[0]}×10^${exponent}`;
+  const place = ['', '十', '百', '千'][exponent % 4];
+  return `${digits[0]}${place}${unit}`;
 }
 
 export function getStageBlueprint(stage: number): StageBlueprint {
@@ -283,7 +300,7 @@ export function getStageBlueprint(stage: number): StageBlueprint {
       archetype: 'GUARDIAN_BOSS',
       tier: 'grand',
       geometry: null,
-      baseHp: Math.round(raw * 1.5),
+      baseHp: scaleCombatValue(raw, 1.5),
     };
   }
 
@@ -300,7 +317,7 @@ export function getStageBlueprint(stage: number): StageBlueprint {
       archetype: 'CONSTELLATION',
       tier: mid ? 'mid' : 'normal',
       geometry: null,
-      baseHp: Math.round(raw * (mid ? 1.22 : 1.12)),
+      baseHp: scaleCombatValue(raw, mid ? 1.22 : 1.12),
     };
   }
 
@@ -371,8 +388,8 @@ export interface StageClearInfo {
   pearlCount: number;
   chain: number;
   longestChain: number;
-  pearlDamage: number;
-  nextPearlDamage: number;
+  pearlDamage: bigint;
+  nextPearlDamage: bigint;
 }
 
 const STORAGE_KEY = 'hoshitsugi_kintsugi_record_v5';
