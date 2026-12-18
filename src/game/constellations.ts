@@ -127,19 +127,10 @@ export interface MagnitudeGrade {
   mag: number;
 }
 
-/** 珠の数に対する倍率。六等は2倍から、超新星は20倍。零等は織女の明るさ。 */
+const MAGNITUDE_RATIOS = [0.5, 1, 1.5, 2.5, 3.5, 5, 7, 9];
+
 export function magnitudeMilestones(pearlCount: number): number[] {
-  const n = Math.max(1, pearlCount);
-  return [
-    Math.ceil(n * 2),
-    Math.ceil(n * 5),
-    Math.ceil(n * 8),
-    Math.ceil(n * 11),
-    Math.ceil(n * 14),
-    Math.ceil(n * 16.5),
-    Math.ceil(n * 18),
-    n * 20,
-  ];
+  return MAGNITUDE_RATIOS.map(ratio => Math.ceil(Math.max(1, pearlCount) * ratio));
 }
 
 export function magnitudeOf(chain: number, pearlCount = 6): MagnitudeGrade {

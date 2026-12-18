@@ -463,6 +463,12 @@ a.home-link {
   overflow: hidden;
 }
 
+.policy-document {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+}
+
 .menu-head {
   display: flex;
   align-items: center;
@@ -1141,3 +1147,26 @@ a.home-link {
   color: var(--paper-dim);
   margin-top: 8px;
 }
+
+.glyph-btn { min-width: 44px; min-height: 44px; color: var(--ink); }
+.glyph-btn[hidden] { display: none; }
+.save-note, .new-atlas-entry span { font-size: 13px; color: var(--lamp-bright); }
+.new-atlas-entry { text-align: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .new-atlas-entry { animation: enter-atlas .6s ease-out both; }
+  @keyframes enter-atlas {
+    from { opacity: 0; transform: translateY(-10px) scale(1.05); }
+    to { opacity: 1; transform: none; }
+  }
+}
+@media (min-width: 700px) {
+  .lacquer-frame {
+    width: min(100vw, 61dvh);
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+  }
+}
+
+.night-cell.next-unlock { opacity: 0.85; }
+.night-cell.next-unlock span { color: var(--ink); font-size: 12px; }

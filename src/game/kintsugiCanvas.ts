@@ -277,6 +277,7 @@ export class KintsugiCanvasEngine {
   private cradleX = TABLET_W * 0.5;
   private nextCradleX: number | null = null;
   private aimAngle = -Math.PI * 0.5;
+  public showFirstAimHint = false;
   private isDrawingThread = false;
   private activePointerId: number | null = null;
   private lastTickBucket = 0;
@@ -421,7 +422,7 @@ export class KintsugiCanvasEngine {
       cssH = maxHeight;
       cssW = cssH * aspect;
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const dpr = Math.min((window.devicePixelRatio || 1) * cssW / TABLET_W, 4);
     this.canvas.style.width = `${Math.floor(cssW)}px`;
     this.canvas.style.height = `${Math.floor(cssH)}px`;
     this.canvas.width = Math.floor(TABLET_W * dpr);
@@ -436,6 +437,10 @@ export class KintsugiCanvasEngine {
 
   public setPaused(paused: boolean): void {
     this.paused = paused;
+    if (paused) {
+      this.isDrawingThread = false;
+      this.activePointerId = null;
+    }
   }
 
   public isPaused(): boolean {
@@ -591,7 +596,7 @@ export class KintsugiCanvasEngine {
 
   public getCurrentPearlDamage(): number {
     let dmg = stagePearlDamage(this.stage);
-    if (this.ranks.bounce_split >= 5 && this.chainCount >= this.getBasePearlCount() * 20) dmg *= 2;
+    if (this.ranks.bounce_split >= 5 && magnitudeOf(this.chainCount, this.launchTotalThisVolley).mag === -4) dmg *= 2;
     return dmg;
   }
 
@@ -1128,7 +1133,7 @@ export class KintsugiCanvasEngine {
       sound.unlock();
       const pt = this.toLogical(ev.clientX, ev.clientY);
 
-      if (this.phase === 'AIMING') {
+      if (this.phase === 'AIMING' && this.activePointerId === null) {
         this.isDrawingThread = true;
         this.activePointerId = ev.pointerId;
         this.canvas.setPointerCapture(ev.pointerId);
@@ -1146,18 +1151,18 @@ export class KintsugiCanvasEngine {
       this.updateThreadAim(pt.x, pt.y);
     });
 
-    const release = (ev: PointerEvent) => {
+    const endAim = (ev: PointerEvent) => {
       if (!this.isDrawingThread || ev.pointerId !== this.activePointerId) return;
       this.isDrawingThread = false;
       this.activePointerId = null;
 
-      if (this.phase === 'AIMING') {
+      if (ev.type === 'pointerup' && this.phase === 'AIMING') {
         this.releaseGoldenPearls();
       }
     };
 
-    this.canvas.addEventListener('pointerup', release);
-    this.canvas.addEventListener('pointercancel', release);
+    this.canvas.addEventListener('pointerup', endAim);
+    this.canvas.addEventListener('pointercancel', endAim);
   }
 
   private updateThreadAim(px: number, py: number): void {
@@ -1192,6 +1197,7 @@ export class KintsugiCanvasEngine {
 
   public releaseGoldenPearls(): void {
     if (this.phase !== 'AIMING') return;
+    this.showFirstAimHint = false;
     this.phase = 'FLIGHT';
     this.chapterBannerTimer = 0;
     this.chainCount = 0;
@@ -2050,7 +2056,7 @@ export class KintsugiCanvasEngine {
 
   private incrementChain(x?: number, y?: number): void {
     this.chainCount += 1;
-    const pearls = this.getBasePearlCount();
+    const pearls = this.launchTotalThisVolley;
     const milestone = magnitudeMilestones(pearls).includes(this.chainCount);
     this.chainPopScale = milestone ? 1.72 : Math.max(this.chainPopScale, 1.18);
     this.comboFlash = Math.max(this.comboFlash, milestone ? 1 : 0.38);
@@ -2097,14 +2103,14 @@ export class KintsugiCanvasEngine {
     }
 
     if (milestone) {
+      const mag = magnitudeOf(this.chainCount, pearls);
       this.comboFlash = 0.42;
-      this.hitStopTimer = Math.max(this.hitStopTimer, this.chainCount >= pearls * 11 ? 0.08 : 0.045);
+      this.hitStopTimer = Math.max(this.hitStopTimer, mag.mag <= 3 ? 0.08 : 0.045);
       this.shakeTimer = Math.max(this.shakeTimer, 0.18);
-      this.shakeAmp = Math.max(this.shakeAmp, this.chainCount >= pearls * 16.5 ? 6 : 3.5);
+      this.shakeAmp = Math.max(this.shakeAmp, mag.mag <= 1 ? 6 : 3.5);
       this.veilAlpha = Math.max(this.veilAlpha, 0.12);
       this.veilColor = this.skin.gold;
       if (x != null && y != null) {
-        const mag = magnitudeOf(this.chainCount, pearls);
         this.ripples.push({
           x,
           y,
@@ -2123,7 +2129,7 @@ export class KintsugiCanvasEngine {
           alpha: 0.7,
           lineWidth: 1,
         });
-        this.spawnWhisper(x, y - 18, mag.jp, this.skin.gold, this.chainCount >= pearls * 16.5 ? 16 : 13);
+        this.spawnWhisper(x, y - 18, mag.jp, this.skin.gold, mag.mag <= 1 ? 16 : 13);
         for (let i = 0; i < 10; i++) {
           const ang = (i / 10) * Math.PI * 2;
           this.sparks.push({
@@ -2137,7 +2143,7 @@ export class KintsugiCanvasEngine {
           });
         }
       }
-      if (this.chainCount >= pearls * 11) sound.playKintsugiConvergence();
+      if (mag.mag <= 3) sound.playKintsugiConvergence();
       else sound.playAstrolabeTwin();
     }
   }
@@ -2299,7 +2305,7 @@ export class KintsugiCanvasEngine {
       lucida: this.currentBlueprint.lucida,
       season: this.currentBlueprint.season,
       isBoss: bossJustCleared,
-      pearlCount: this.getBasePearlCount(),
+      pearlCount: this.launchTotalThisVolley,
       chain: this.chainCount,
       longestChain: this.longestChainInRun,
       pearlDamage: stagePearlDamage(this.stage),
@@ -2485,7 +2491,7 @@ export class KintsugiCanvasEngine {
       fastForward: this.fastForward,
       chainCount: this.chainCount,
       activePearlCount: this.pearls.length + this.launchQueue,
-      basePearlCount: this.getBasePearlCount(),
+      basePearlCount: this.phase === 'FLIGHT' ? this.launchTotalThisVolley : this.getBasePearlCount(),
       pearlDamage: this.getCurrentPearlDamage(),
       guardianTitle: this.guardian ? this.guardian.title : null,
       guardianSubtitle: this.guardian ? this.guardian.subtitle : null,
@@ -2670,7 +2676,7 @@ export class KintsugiCanvasEngine {
 
     const debris = this.vessels.filter((v) => v.isObstacle);
     const stars = this.vessels.filter((v) => !v.isObstacle);
-    for (const v of debris) this.drawPorcelainVessel(ctx, v);
+
 
     if (this.figureLinks.length > 0) {
       ctx.save();
@@ -2733,7 +2739,20 @@ export class KintsugiCanvasEngine {
       this.aimPts = [];
     }
 
+    for (const v of debris) this.drawPorcelainVessel(ctx, v);
     for (const v of stars) this.drawPorcelainVessel(ctx, v);
+    if (this.showFirstAimHint && this.phase === 'AIMING') {
+      const target = stars.find(v => !v.indestructible);
+      if (target) {
+        ctx.save();
+        ctx.strokeStyle = this.skin.gold;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(target.x, target.y, target.radius + 6 + Math.sin(this.timeSec * 3) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     // PROCEDURAL ARCHITECTURAL BOSS!
     if (this.guardian) {
@@ -3402,7 +3421,7 @@ export class KintsugiCanvasEngine {
 
   private drawComboAstrolabe(ctx: CanvasRenderingContext2D): void {
     if (this.phase !== 'FLIGHT' || this.chainCount < 1) return;
-    const mag = magnitudeOf(this.chainCount, this.getBasePearlCount());
+    const mag = magnitudeOf(this.chainCount, this.launchTotalThisVolley);
     const flash = this.comboFlash;
     ctx.save();
     ctx.translate(TABLET_W * 0.5, 38);
@@ -3452,23 +3471,30 @@ export class KintsugiCanvasEngine {
     const s = this.skin;
     const hit = v.hitFlash;
     const obstacle = Boolean(v.isObstacle);
-    const sealed = Boolean(v.indestructible);
-    const ink = sealed ? '#3a3428' : v.isVermilion ? s.vermilion : v.isArmored ? s.gold : s.ink;
-    const fill = hit > 0.22
-      ? s.vesselHitHi
-      : sealed
-        ? '#8d8168'
-        : obstacle
-          ? v.isVermilion
-            ? '#c9a090'
-            : v.isArmored
-              ? '#9e9178'
-              : '#b3a68e'
-          : v.isVermilion
-            ? '#f6e6d8'
-            : v.isArmored
-              ? '#efe4c8'
-              : '#fbf6ea';
+    if (v.indestructible) {
+      // Keep the octagonal rim aligned with the collision shape.
+      this.traceVesselPath(ctx, v.shape, r);
+      ctx.fillStyle = '#242438';
+      ctx.fill();
+      ctx.strokeStyle = hit > 0.1 ? '#ecbf62' : '#fff1c7';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 3, Math.PI * 0.24, Math.PI * 1.58);
+      ctx.strokeStyle = '#eac880';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff9e7';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = this.font('600', 16, false);
+      ctx.fillText('蝕', 0, 1);
+      ctx.restore();
+      return;
+    }
+    const ink = v.isVermilion ? s.vermilion : v.isArmored ? s.gold : s.ink;
+    const fill = hit > 0.22 ? s.vesselHitHi
+      : v.isVermilion ? '#f6e6d8' : v.isArmored ? '#efe4c8' : '#fbf6ea';
 
     if (!obstacle) {
       ctx.beginPath();
@@ -3483,7 +3509,7 @@ export class KintsugiCanvasEngine {
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.strokeStyle = ink;
-    ctx.lineWidth = sealed ? 2.2 : obstacle ? 1.45 : 1.15;
+    ctx.lineWidth = obstacle ? 1.45 : 1.15;
     ctx.lineJoin = 'miter';
     ctx.miterLimit = 2.4;
     ctx.stroke();
@@ -3632,7 +3658,7 @@ export class KintsugiCanvasEngine {
       ctx.rect(-7.4, -6.2, 14.8, 12.4);
       ctx.fill();
       ctx.strokeStyle = ink;
-      ctx.lineWidth = sealed ? 1.35 : 0.85;
+      ctx.lineWidth = 0.85;
       ctx.stroke();
     } else {
       ctx.beginPath();
@@ -3645,14 +3671,9 @@ export class KintsugiCanvasEngine {
     ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    if (sealed) {
-      ctx.font = this.font('600', 13, false);
-      ctx.fillText('蝕', 0, 0.5);
-    } else {
-      const n = `${v.hp}`;
-      ctx.font = this.font('600', n.length >= 3 ? 11 : n.length >= 2 ? 13 : 15, false);
-      ctx.fillText(n, 0, 0.5);
-    }
+    const n = String(v.hp);
+    ctx.font = this.font('600', n.length >= 3 ? 11 : n.length >= 2 ? 13 : 15, false);
+    ctx.fillText(n, 0, 0.5);
 
     ctx.restore();
   }
@@ -3795,6 +3816,15 @@ export class KintsugiCanvasEngine {
 
     ctx.save();
     ctx.translate(cx, cy);
+    if (this.showFirstAimHint && this.phase === 'AIMING') {
+      const x = Math.max(82, Math.min(TABLET_W - 82, cx)) - cx;
+      ctx.fillStyle = '#fcf5e4';
+      ctx.fillRect(x - 78, -52, 156, 24);
+      ctx.fillStyle = this.skin.ink;
+      ctx.font = this.font('600', 14, false);
+      ctx.textAlign = 'center';
+      ctx.fillText(this.isDrawingThread ? '指を離して放つ' : '指を動かして星を狙う', x, -35);
+    }
 
     ctx.strokeStyle = this.skin.gold;
     ctx.lineWidth = false ? 1.1 : 1.7;

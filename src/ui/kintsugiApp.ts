@@ -23,7 +23,7 @@ import {
   saveRun,
   SEASON_PLATE,
 } from '../game/kintsugiData';
-import { atlasFigure, magnitudeOf } from '../game/constellations';
+import { atlasFigure, magnitudeMilestones, magnitudeOf } from '../game/constellations';
 import { stageCaption } from '../game/visualTheme';
 import { noteStageClearedForAds } from '../native/ads';
 
@@ -41,6 +41,7 @@ export class KintsugiApp {
   private lastClearedStage = 1;
   private menu: MenuView = 'home';
   private playing = false;
+  private savedOnReturn = false;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -268,6 +269,7 @@ export class KintsugiApp {
       const snap = this.engine.exportRun();
       this.run = snap;
       saveRun(snap);
+      this.savedOnReturn = true;
     }
     this.playing = false;
     this.engine.preparePrologue();
@@ -277,6 +279,8 @@ export class KintsugiApp {
   private startNewNight(startStage: number): void {
     sound.unlock();
     sound.playKintsugiConvergence();
+    this.engine.showFirstAimHint = this.record.runsPlayed === 0 && startStage === 1;
+    this.savedOnReturn = false;
     this.record.runsPlayed += 1;
     saveRecord(this.record);
     this.playing = true;
@@ -284,6 +288,28 @@ export class KintsugiApp {
       clear: this.record.peakClearPearls,
       orbs: this.record.peakOrbPearls,
     });
+  }
+
+  private requestNewNight(stage: number): void {
+    if (!this.run) {
+      this.startNewNight(stage);
+      return;
+    }
+    const from = this.menu;
+    this.renderMenuHost(`
+      <div class="prologue-veil">
+        <div class="home-main">
+          <div class="menu-title">「${getStageBlueprint(stage).title}」を始めますか？</div>
+          <p>保存中の「${getStageBlueprint(this.run.stage).title}」の途中経過を置き換えます。</p>
+        </div>
+        <div class="home-actions">
+          <button class="prologue-trigger-btn" id="keep-run">戻る</button>
+          <button class="home-link" id="replace-run">置き換えて始める</button>
+        </div>
+      </div>
+    `);
+    this.frame.querySelector('#keep-run')?.addEventListener('click', () => this.renderMenu(from));
+    this.frame.querySelector('#replace-run')?.addEventListener('click', () => this.startNewNight(stage));
   }
 
   private continueRun(): void {
@@ -295,6 +321,7 @@ export class KintsugiApp {
     sound.unlock();
     sound.playKintsugiConvergence();
     this.playing = true;
+    this.savedOnReturn = false;
     this.engine.restoreRun(snap);
   }
 
@@ -426,6 +453,12 @@ export class KintsugiApp {
     const topMargin = this.frame.querySelector('#top-margin');
     const atShop = hud.phase === 'PROLOGUE' || !this.playing;
     topMargin?.classList.toggle('prologue-dim', atShop);
+    const pause = this.frame.querySelector<HTMLButtonElement>('#btn-prologue');
+    if (pause) {
+      pause.hidden = atShop;
+      pause.textContent = '中断';
+      pause.title = 'この図を保存して中断';
+    }
 
     const actKanji = this.frame.querySelector('#hud-act-kanji');
     const actSub = this.frame.querySelector('#hud-act-sub');
@@ -529,7 +562,7 @@ export class KintsugiApp {
         guideEl.textContent = '縫った';
       } else if (hud.phase === 'AIMING' || hud.phase === 'TRANSITION') {
         seal.classList.remove('ready');
-        guideEl.textContent = '星へ線を引き、放つ';
+        guideEl.textContent = hud.stage === 1 ? '数字の星を狙う・蝕は壊れない' : '星へ線を引き、放つ';
       } else if (hud.phase === 'FLIGHT') {
         if (!hud.hasSlashAbility) {
           seal.classList.remove('ready');
@@ -553,11 +586,11 @@ export class KintsugiApp {
 
     if (chainEl) {
       if (hud.phase === 'FLIGHT') {
-        const parts: string[] = [];
-        if (hud.activePearlCount > 1) parts.push(`${hud.activePearlCount}星`);
-        if (hud.chainCount > 0)
-          parts.push(`${hud.chainCount} · ${magnitudeOf(hud.chainCount, hud.basePearlCount).jp}`);
-        chainEl.textContent = parts.join('  ');
+        const next = magnitudeMilestones(hud.basePearlCount).find(n => n > hud.chainCount);
+        const grade = magnitudeOf(hud.chainCount, hud.basePearlCount);
+        chainEl.textContent = next
+          ? `${grade.jp} · ${magnitudeOf(next, hud.basePearlCount).jp}まであと${next - hud.chainCount}`
+          : `${grade.jp} · ${hud.chainCount}結星`;
       } else if (hud.phase === 'AIMING' || hud.phase === 'TRANSITION') {
         chainEl.textContent =
           hud.pearlDamage > 1 ? `×${hud.basePearlCount}　${hud.pearlDamage}` : `×${hud.basePearlCount}`;
@@ -593,7 +626,7 @@ export class KintsugiApp {
         : 'まだ図がない';
     const last = this.record.highestCleared > 0 ? getStageBlueprint(this.record.highestCleared) : null;
     const cont = this.run
-      ? `<button class="home-link dim" id="btn-continue" data-testid="btn-continue">つづき　${getStageBlueprint(this.run.stage).title}</button>`
+      ? `<button class="prologue-trigger-btn" id="btn-continue" data-testid="btn-continue">つづきから　${getStageBlueprint(this.run.stage).title}</button>`
       : '';
 
     const returned = this.record.atlasComplete;
@@ -607,8 +640,9 @@ export class KintsugiApp {
           <div class="atlas-record">${recLine}${last ? `　${last.title}` : ''}</div>
         </div>
         <div class="home-actions">
-          <button class="prologue-trigger-btn" id="btn-open-curtain" data-testid="btn-open-curtain">${returned ? 'もう一度、縫う' : 'はじめる'}</button>
+          ${this.savedOnReturn && this.run ? '<div class="save-note" role="status">この図から再開できます</div>' : ''}
           ${cont}
+          <button class="${this.run ? 'home-link dim' : 'prologue-trigger-btn'}" id="btn-open-curtain" data-testid="btn-open-curtain">${this.run ? 'はじめから' : returned ? 'もう一度、縫う' : 'はじめる'}</button>
           <button class="home-link dim" id="btn-nights" data-testid="btn-nights">図譜</button>
           <button class="home-link dim" id="btn-records">記録</button>
           <button class="home-link dim privacy-link" id="btn-privacy">プライバシー</button>
@@ -618,7 +652,7 @@ export class KintsugiApp {
     `);
 
     this.frame.querySelector('#btn-open-curtain')?.addEventListener('click', () => {
-      this.startNewNight(1);
+      this.requestNewNight(1);
     });
     this.frame.querySelector('#btn-continue')?.addEventListener('click', () => this.continueRun());
     this.frame.querySelector('#btn-nights')?.addEventListener('click', () => {
@@ -654,13 +688,22 @@ export class KintsugiApp {
         <div class="record-list privacy-points">
           <div><span>保存</span><strong>端末内のみ</strong></div>
           <div><span>通信</span><strong>ゲーム本体はしない</strong></div>
-          <div><span>広告</span><strong>未搭載（予定）</strong></div>
+          <div><span>広告</span><strong>なし</strong></div>
           <div><span>子ども向け</span><strong>対象外</strong></div>
         </div>
-        <p class="menu-lead">Google Play 公開後、広告（AdMob）を入れるときは、広告 ID と同意画面を追加し、この文面を更新します。全文はアプリ同梱の privacy.html とストアのポリシー URL に置きます。</p>
-        <a class="home-link dim" href="./privacy.html" target="_blank" rel="noopener">全文を開く</a>
+        <p class="menu-lead">進行と記録はこの端末に保存されます。詳しくはプライバシーポリシーをご覧ください。</p>
+        <button class="home-link dim" id="btn-policy">全文を開く</button>
       </div>
     `);
+    this.frame.querySelector('#btn-policy')?.addEventListener('click', () => {
+      this.renderMenuHost(`
+        <div class="menu-sheet">
+          <div class="menu-head"><button class="text-back" id="btn-policy-back">戻る</button></div>
+          <iframe class="policy-document" title="プライバシーポリシー" src="./privacy.html"></iframe>
+        </div>
+      `);
+      this.frame.querySelector('#btn-policy-back')?.addEventListener('click', () => this.renderPrivacy());
+    });
     this.frame.querySelector('#btn-back-home')?.addEventListener('click', () => this.renderMenu('home'));
   }
 
@@ -677,6 +720,7 @@ export class KintsugiApp {
         blocks.push(`<div class="atlas-season">${season.jp}</div>`);
       }
       const open = isNightUnlocked(n, this.record);
+      const nextLocked = !open && isNightUnlocked(n - 1, this.record);
       const grand = isGrandBossStage(n);
       const mid = isMidBossStage(n);
       const cleared = n <= this.record.highestCleared;
@@ -684,6 +728,7 @@ export class KintsugiApp {
       const cls = [
         'night-cell',
         open ? '' : 'locked',
+        nextLocked ? 'next-unlock' : '',
         grand ? 'boss' : '',
         mid ? 'mid' : '',
         cleared ? 'cleared' : '',
@@ -696,7 +741,7 @@ export class KintsugiApp {
           ${cleared ? this.figureSvg(n, 156, 92) : '<span class="night-glyph-empty"></span>'}
           <em>${this.cap(n)}</em>
           <strong>${open ? bp.title : '—'}</strong>
-          <span>${kicker}</span>
+          <span>${nextLocked ? `「${getStageBlueprint(n - 1).title}」を縫うと開く` : kicker}</span>
           ${best ? `<b>${best}</b>` : ''}
         </button>
       `);
@@ -726,7 +771,7 @@ export class KintsugiApp {
       btn.addEventListener('click', () => {
         const n = Number((btn as HTMLElement).dataset.night);
         if (!n || !isNightUnlocked(n, this.record)) return;
-        this.startNewNight(n);
+        this.requestNewNight(n);
       });
     });
   }
@@ -794,7 +839,10 @@ export class KintsugiApp {
           <div class="clear-kicker">${this.cap(info.stage)}${plate ? `　${plate.jp}` : ''}</div>
           <div class="clear-seal">${info.isBoss ? '核を割った' : '縫い上がった'}</div>
           <div class="clear-title">${info.title}</div>
-          ${this.figureSvg(info.stage, 248, 148, 'clear-glyph', true)}
+          <div class="${result.newNight ? 'new-atlas-entry' : ''}">
+            ${this.figureSvg(info.stage, 248, 148, 'clear-glyph', true)}
+            ${result.newNight ? '<span>図譜に収録</span>' : ''}
+          </div>
           <div class="clear-stamps">${stamps}</div>
           <div class="clear-metrics">
             <div><span>等級</span><strong>${mag.jp}</strong></div>
