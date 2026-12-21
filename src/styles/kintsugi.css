@@ -1184,3 +1184,20 @@ a.home-link {
 .round-combo strong { font-size: 23px; }
 .records-sheet summary, .atlas-clear summary { padding: 12px 0; cursor: pointer; }
 .atlas-clear details { margin: 10px 0; border-block: 1px solid var(--line); }
+
+.menu-sheet { background: transparent; padding: 22px clamp(20px, 6%, 32px); }
+.menu-head { flex-shrink: 0; }
+.text-back, .menu-spacer { width: 68px; }
+.text-back { min-height: 44px; color: var(--ink); font-style: normal; }
+.stage-picker { display: grid; gap: 5px; font-size: 13px; }
+.stage-picker select {
+  width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 3px;
+  background-color: #f3e9d4; font-family: inherit; padding-inline: 12px; cursor: pointer;
+}
+.replay-settings { display: grid; gap: 8px; width: min(92%, 300px); pointer-events: auto; }
+.replay-settings input { width: 100%; min-height: 32px; accent-color: #785320; }
+.replay-settings output { font-size: 1.3em; font-variant-numeric: tabular-nums; }
+.result-stats { width: 100%; border-collapse: collapse; margin-block: 16px; font-size: 14px; }
+.result-stats th, .result-stats td { padding: 9px 4px; border-bottom: 1px solid var(--line); }
+.result-stats th { text-align: left; font-weight: 400; }
+.result-stats td { text-align: right; font-variant-numeric: tabular-nums; }

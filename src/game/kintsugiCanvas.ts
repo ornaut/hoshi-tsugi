@@ -20,6 +20,7 @@ import {
   stagePearlDamage,
   scaleCombatValue,
   formatCombatValue,
+  ownedPearls,
 } from './kintsugiData';
 import {
   atlasFigure,
@@ -65,6 +66,7 @@ export interface PorcelainVessel {
 }
 
 export interface PearlOrb {
+  slot: number;
   id: number;
   x: number;
   y: number;
@@ -242,6 +244,9 @@ export interface KintsugiHudState {
 }
 
 export interface KintsugiCallbacks {
+  replayCap?: (stage: number, owned: number) => number | undefined;
+  claimedOrbs?: (stage: number) => number;
+  onOrbClaim?: (stage: number, slot: number) => void;
   onStateChange: (hud: KintsugiHudState) => void;
   onAwakeningReady: (stageCleared: number, maxChain: number) => void;
   onVesselBroken: (stageReached: number, longestChain: number) => void;
@@ -271,8 +276,9 @@ export class KintsugiCanvasEngine {
 
   public collectedOrbPearls = 0;
   public stageClearBonusPearls = 0;
-  private pearlFloorClear = 0;
-  private pearlFloorOrbs = 0;
+  private replayCap?: number;
+  private replayPearls?: number;
+  private orbSlot = 0;
   private pendingAwakening = false;
   private clearBurstTimer = 0;
 
@@ -501,24 +507,17 @@ export class KintsugiCanvasEngine {
     startStage = 1,
     fireImmediately = false,
     pearlFloor?: { clear: number; orbs: number },
-    carriedRanks?: RunSnapshot['ranks']
+    carriedRanks?: RunSnapshot['ranks'],
+    replayPearls?: number
   ): void {
     this.stage = Math.max(1, startStage);
     this.awakeningSeals = 0;
     this.integrity = 3;
     this.maxIntegrity = 3;
     this.longestChainInRun = 0;
-    if (pearlFloor) {
-      this.pearlFloorClear = Math.max(this.pearlFloorClear, pearlFloor.clear);
-      this.pearlFloorOrbs = Math.max(this.pearlFloorOrbs, pearlFloor.orbs);
-    }
-    this.stageClearBonusPearls = Math.max(
-      constellationClearsBefore(startStage),
-      this.pearlFloorClear
-    );
-    this.collectedOrbPearls = Math.max(0, this.pearlFloorOrbs);
-    this.pearlFloorClear = Math.max(this.pearlFloorClear, this.stageClearBonusPearls);
-    this.pearlFloorOrbs = Math.max(this.pearlFloorOrbs, this.collectedOrbPearls);
+    this.stageClearBonusPearls = pearlFloor?.clear ?? constellationClearsBefore(startStage);
+    this.collectedOrbPearls = pearlFloor?.orbs ?? 0;
+    this.replayPearls = replayPearls;
     this.pendingAwakening = false;
     this.fastForward = false;
     this.ranks = { ...emptyRanks(), ...carriedRanks };
@@ -532,6 +531,7 @@ export class KintsugiCanvasEngine {
 
   public restoreRun(snap: RunSnapshot): void {
     this.stage = snap.stage;
+    this.replayPearls = snap.replayPearls;
     this.integrity = snap.integrity;
     this.maxIntegrity = snap.maxIntegrity;
     this.ranks = { ...emptyRanks(), ...snap.ranks };
@@ -549,6 +549,7 @@ export class KintsugiCanvasEngine {
   public exportRun(): RunSnapshot {
     return {
       stage: this.stage,
+      replayPearls: this.replayPearls,
       roundScore: this.phase === 'CLEARED' || this.phase === 'INTERLUDE' ? undefined : { ...this.roundScore },
       integrity: this.integrity,
       maxIntegrity: this.maxIntegrity,
@@ -569,7 +570,6 @@ export class KintsugiCanvasEngine {
 
   private persistRun(): void {
     if (this.phase === 'PROLOGUE' || this.phase === 'SHATTERED') return;
-    this.bumpPearlFloor();
     this.cb.onRunPersist(this.exportRun());
   }
 
@@ -578,6 +578,7 @@ export class KintsugiCanvasEngine {
   }
 
   public proceedAfterAwakening(): void {
+    this.replayPearls = undefined;
     this.stage += 1;
     if (isBossStage(this.stage - 1) && this.integrity < this.maxIntegrity) {
       this.integrity += 1;
@@ -590,14 +591,9 @@ export class KintsugiCanvasEngine {
    * +1 per Golden Orb collected on board, and +2..+14 gradually via `連珠の契`!
    */
   public getBasePearlCount(): number {
-    const surgeTable = [0, 2, 4, 7, 10, 14];
-    const surge = surgeTable[Math.min(surgeTable.length - 1, this.ranks.pearl_surge)] ?? 0;
-    return 6 + this.stageClearBonusPearls + this.collectedOrbPearls + surge;
-  }
-
-  private bumpPearlFloor(): void {
-    this.pearlFloorClear = Math.max(this.pearlFloorClear, this.stageClearBonusPearls);
-    this.pearlFloorOrbs = Math.max(this.pearlFloorOrbs, this.collectedOrbPearls);
+    const owned = ownedPearls(this.stageClearBonusPearls, this.collectedOrbPearls, this.ranks.pearl_surge);
+    if (this.replayCap === undefined) return owned;
+    return Math.max(1, Math.min(owned, this.replayCap, this.replayPearls ?? Infinity));
   }
 
   public getCurrentPearlDamage(): bigint {
@@ -626,6 +622,8 @@ export class KintsugiCanvasEngine {
   // ============================================================================
 
   public setupStage(stageNum: number, score?: RoundScore): void {
+    this.replayCap = this.cb.replayCap?.(stageNum, ownedPearls(this.stageClearBonusPearls, this.collectedOrbPearls, this.ranks.pearl_surge));
+    this.orbSlot = 0;
     this.roundScore = score ? { ...score } : { peakChain: 0, peakPearls: this.getBasePearlCount(), maxCombo: 0 };
     const bp = getStageBlueprint(stageNum);
     this.currentBlueprint = bp;
@@ -961,8 +959,17 @@ export class KintsugiCanvasEngine {
     return this.vessels.filter((v) => !v.indestructible).length;
   }
 
+  private collectOrb(orb: PearlOrb): void {
+    this.collectedOrbPearls += orb.bonus;
+    this.cb.onOrbClaim?.(this.stage, orb.slot);
+    this.persistRun();
+  }
+
   private addOrb(x: number, targetY: number, bonus: number): void {
+    const slot = 1 << this.orbSlot++;
+    if (this.replayCap !== undefined || ((this.cb.claimedOrbs?.(this.stage) ?? 0) & slot)) return;
     this.orbs.push({
+      slot,
       id: this.nextId++,
       x,
       y: targetY - 16,
@@ -1551,7 +1558,7 @@ export class KintsugiCanvasEngine {
 
     if (this.breakableCount() === 0 && !this.guardian) {
       for (const o of this.orbs) {
-        this.collectedOrbPearls += o.bonus;
+        this.collectOrb(o);
       }
       this.orbs = [];
       this.pearls = [];
@@ -1647,7 +1654,7 @@ export class KintsugiCanvasEngine {
         const dxO = p.x - orb.x;
         const dyO = p.y - orb.y;
         if (dxO * dxO + dyO * dyO <= (orb.r + p.r) * (orb.r + p.r)) {
-          this.collectedOrbPearls += orb.bonus;
+          this.collectOrb(orb);
           this.orbs.splice(oIdx, 1);
           sound.playOrbPickup();
           this.ripples.push({
@@ -2030,7 +2037,6 @@ export class KintsugiCanvasEngine {
       const gx = g.x;
       const gy = g.y;
       this.guardian = null;
-      this.vessels = [];
       this.hitStopTimer = 0.09;
       this.slowMoTimer = 0.38;
       this.shakeTimer = 0.36;
@@ -2167,7 +2173,7 @@ export class KintsugiCanvasEngine {
     }
 
     if (this.vessels.length === 0 && !this.guardian) {
-      for (const o of this.orbs) this.collectedOrbPearls += o.bonus;
+      for (const o of this.orbs) this.collectOrb(o);
       this.orbs = [];
       this.concludeStageCleared();
       return;
@@ -2264,15 +2270,14 @@ export class KintsugiCanvasEngine {
 
   private concludeStageCleared(): void {
     this.fastForward = false;
-    if (isConstellationStage(this.stage)) {
+    if (this.replayCap === undefined && isConstellationStage(this.stage)) {
       this.stageClearBonusPearls += 1;
-      this.bumpPearlFloor();
     }
     sound.playActComplete();
 
     const bossJustCleared = isBossStage(this.stage);
     const finale = isCampaignFinale(this.stage);
-    this.pendingAwakening = finale ? false : isAwakeningStage(this.stage);
+    this.pendingAwakening = !finale && this.replayCap === undefined && isAwakeningStage(this.stage);
     this.awakeningSeals = this.pendingAwakening ? 0 : (this.stage % 3);
 
     this.phase = 'CLEARED';
@@ -2344,6 +2349,7 @@ export class KintsugiCanvasEngine {
       this.cb.onAwakeningReady(this.stage, this.longestChainInRun);
       return;
     }
+    this.replayPearls = undefined;
     this.stage += 1;
     this.setupStage(this.stage);
   }
@@ -2568,8 +2574,13 @@ export class KintsugiCanvasEngine {
     }
     ctx.globalAlpha = 1;
 
+    if (this.phase === 'PROLOGUE') {
+      ctx.restore();
+      return;
+    }
+
     // Shop threshold (`敷居`) — solid plank, not a HUD hairline
-    if (this.phase !== 'PROLOGUE') {
+    {
       const bossTurns = this.getGuardianTurnsUntilBreach();
       const isUrgent = bossTurns !== null && bossTurns <= 2;
       const pulse = isUrgent ? 0.72 + 0.28 * Math.sin(this.timeSec * 6.5) : 0.42;
@@ -2743,7 +2754,7 @@ export class KintsugiCanvasEngine {
       ctx.restore();
     }
 
-    if (this.phase === 'AIMING' || (this.phase === 'PROLOGUE' && this.isDrawingThread)) {
+    if (this.phase === 'AIMING') {
       this.computeAimPath();
     } else {
       this.aimContact = null;
@@ -2803,7 +2814,7 @@ export class KintsugiCanvasEngine {
       ctx.restore();
     }
 
-    if (this.phase === 'AIMING' || (this.phase === 'PROLOGUE' && this.isDrawingThread)) {
+    if (this.phase === 'AIMING') {
       this.drawGoldenAimThread(ctx);
     }
 
@@ -3364,11 +3375,20 @@ export class KintsugiCanvasEngine {
     ctx.stroke();
 
     // Crisp Ceremonial Core HP Numeral
-    ctx.fillStyle = '#FFF7E2';
-    ctx.font = this.font('500', 14);
+    this.drawHealthLabel(ctx, g.hp, g.coreR * 1.65, '#25212b', '#fff7df');
+  }
+
+  private drawHealthLabel(ctx: CanvasRenderingContext2D, hp: bigint, width: number, paper: string, ink: string): void {
+    const label = formatCombatValue(hp);
+    const size = label.length > 3 ? 11 : 13;
+    ctx.font = this.font('600', size);
+    const textWidth = Math.min(width - 4, ctx.measureText(label).width);
+    ctx.fillStyle = paper;
+    ctx.fillRect(-textWidth / 2 - 2, -size / 2 - 2, textWidth + 4, size + 4);
+    ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(formatCombatValue(g.hp > 0n ? g.hp : 0n), 0, 1);
+    ctx.fillText(label, 0, 0.5, textWidth);
   }
 
   private traceChartStar(
@@ -3663,29 +3683,7 @@ export class KintsugiCanvasEngine {
       ctx.restore();
     }
 
-    ctx.fillStyle = obstacle ? fill : '#fffaf0';
-    if (obstacle) {
-      ctx.beginPath();
-      ctx.rect(-7.4, -6.2, 14.8, 12.4);
-      ctx.fill();
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 0.85;
-      ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.arc(0, 0, 8.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 0.75;
-      ctx.stroke();
-    }
-    ctx.fillStyle = ink;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const n = formatCombatValue(v.hp);
-    ctx.font = this.font('600', n.length >= 3 ? 11 : n.length >= 2 ? 13 : 15, false);
-    ctx.fillText(n, 0, 0.5, r * 1.5);
-
+    this.drawHealthLabel(ctx, v.hp, r * 1.95, '#fffaf0', '#352818');
     ctx.restore();
   }
 

@@ -248,6 +248,15 @@ export function isAwakeningStage(stage: number): boolean {
   return stage === 3 || isMidBossStage(stage) || isGrandBossStage(stage);
 }
 
+export function replayPearlCap(stage: number, firstPearls?: number): number {
+  const baseline = firstPearls ?? (6 + Math.max(0, 2 * (stage - 1) - 1) + constellationClearsBefore(stage));
+  return baseline + Math.max(2, Math.ceil(baseline * 0.1));
+}
+
+export function ownedPearls(clear: number, orbs: number, surge: number): number {
+  return 6 + clear + orbs + ([0, 2, 4, 7, 10, 14][surge] ?? 0);
+}
+
 export function constellationClearsBefore(stage: number): number {
   return Math.max(0, Math.floor((Math.max(1, stage) - 1) / 3));
 }
@@ -378,6 +387,9 @@ export function rankClears(entries: RankedClear[]) {
 }
 
 export interface KintsugiRecord {
+  firstPearls: Record<number, number>;
+  orbClaims: Record<number, number>;
+  ranks?: RunSnapshot['ranks'];
   shared?: import('./sharedRanks').SharedState;
   highestStage: number;
   highestCleared: number;
@@ -395,6 +407,7 @@ export interface KintsugiRecord {
 }
 
 export interface RunSnapshot {
+  replayPearls?: number;
   roundScore?: RoundScore;
   stage: number;
   integrity: number;
@@ -435,6 +448,7 @@ export function emptyRanks(): Record<AbilityId, number> {
 
 export function emptyRecord(): KintsugiRecord {
   return {
+    firstPearls: {}, orbClaims: {},
     highestStage: 1,
     highestCleared: 0,
     longestResonance: 0,
@@ -457,6 +471,7 @@ export function loadRecord(): KintsugiRecord {
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
+        firstPearls: parsed.firstPearls ?? {}, orbClaims: parsed.orbClaims ?? {}, ranks: parsed.ranks,
         shared: parsed.shared,
         highestStage: parsed.highestStage ?? 1,
         highestCleared: parsed.highestCleared ?? Math.max(0, (parsed.highestStage ?? 1) - 1),
@@ -520,6 +535,7 @@ export function loadRun(): RunSnapshot | null {
     const parsed = JSON.parse(raw);
     if (!parsed?.stage) return null;
     return {
+      replayPearls: parsed.replayPearls,
       stage: parsed.stage,
       roundScore: parsed.roundScore,
       integrity: parsed.integrity ?? 3,

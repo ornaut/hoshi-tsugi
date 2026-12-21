@@ -28,7 +28,7 @@ export default {
       const score = await request.json().catch(() => null);
       const { peakChain, peakPearls, maxCombo } = score ?? {};
       if (![peakChain, peakPearls, maxCombo].every(n => Number.isInteger(n) && n >= 0 && n <= 1000000)
-        || peakPearls < 6 || maxCombo < peakChain) return reply({}, 400);
+        || peakPearls < 1 || maxCombo < peakChain) return reply({}, 400);
       await DB.prepare(upsert).bind(stage, player, peakChain, peakPearls, maxCombo).run();
       return reply({ saved: true });
     }

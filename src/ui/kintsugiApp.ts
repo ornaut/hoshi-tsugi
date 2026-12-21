@@ -22,6 +22,10 @@ import {
   nightSelectCount,
   noteClear,
   rankClears,
+  replayPearlCap,
+  ownedPearls,
+  emptyRanks,
+  stagePearlDamage,
   RankedClear,
   saveRecord,
   saveRun,
@@ -188,6 +192,13 @@ export class KintsugiApp {
   private mountEngine(): void {
     const canvas = this.frame.querySelector('#kintsugi-canvas') as HTMLCanvasElement;
     this.engine = new KintsugiCanvasEngine(canvas, {
+      replayCap: (stage, owned) => {
+        if (stage <= this.record.highestCleared) return replayPearlCap(stage, this.record.firstPearls[stage]);
+        this.record.firstPearls[stage] ??= owned;
+        return undefined;
+      },
+      claimedOrbs: stage => this.record.orbClaims[stage] ?? 0,
+      onOrbClaim: (stage, slot) => { this.record.orbClaims[stage] = (this.record.orbClaims[stage] ?? 0) | slot; },
       onStateChange: (hud) => this.syncHud(hud),
       onPrologueDismissed: () => {
         this.playing = true;
@@ -199,13 +210,10 @@ export class KintsugiApp {
         this.run = snap;
         saveRun(snap);
         this.shared.note(snap.stage, snap.roundScore);
-        const nextClear = Math.max(this.record.peakClearPearls, snap.stageClearBonusPearls);
-        const nextOrbs = Math.max(this.record.peakOrbPearls, snap.collectedOrbPearls);
-        if (nextClear !== this.record.peakClearPearls || nextOrbs !== this.record.peakOrbPearls) {
-          this.record.peakClearPearls = nextClear;
-          this.record.peakOrbPearls = nextOrbs;
-          saveRecord(this.record);
-        }
+        this.record.ranks = { ...snap.ranks };
+        this.record.peakClearPearls = Math.max(this.record.peakClearPearls, snap.stageClearBonusPearls);
+        this.record.peakOrbPearls = Math.max(this.record.peakOrbPearls, snap.collectedOrbPearls);
+        saveRecord(this.record);
       },
       onAwakeningReady: (stageCleared, maxChain) => {
         this.lastClearedStage = stageCleared;
@@ -289,22 +297,31 @@ export class KintsugiApp {
     this.renderMenu('home');
   }
 
-  private startNewNight(startStage: number, carriedRanks?: RunSnapshot['ranks']): void {
+  private startNewNight(startStage: number, carriedRanks?: RunSnapshot['ranks'], replayPearls?: number): void {
     sound.unlock();
     sound.playKintsugiConvergence();
     this.engine.showFirstAimHint = this.record.runsPlayed === 0 && startStage === 1;
     this.savedOnReturn = false;
+    if (!carriedRanks) {
+      this.record.peakClearPearls = 0;
+      this.record.peakOrbPearls = 0;
+      this.record.orbClaims = {};
+      this.record.ranks = emptyRanks();
+    }
     this.record.runsPlayed += 1;
     saveRecord(this.record);
     this.playing = true;
     this.engine.beginRun(startStage, false, {
       clear: this.record.peakClearPearls,
       orbs: this.record.peakOrbPearls,
-    }, carriedRanks);
+    }, carriedRanks, replayPearls);
   }
 
   private requestNewNight(stage: number, carriedRanks?: RunSnapshot['ranks']): void {
-    if (!this.run) {
+    const replay = !!carriedRanks && stage <= this.record.highestCleared;
+    const cap = replayPearlCap(stage, this.record.firstPearls[stage]);
+    const available = Math.min(cap, ownedPearls(this.record.peakClearPearls, this.record.peakOrbPearls, carriedRanks?.pearl_surge ?? 0));
+    if (!this.run && !replay) {
       this.startNewNight(stage, carriedRanks);
       return;
     }
@@ -313,16 +330,25 @@ export class KintsugiApp {
       <div class="prologue-veil">
         <div class="home-main">
           <div class="menu-title">「${getStageBlueprint(stage).title}」を始めますか？</div>
-          <p>保存中の「${getStageBlueprint(this.run.stage).title}」の途中経過を置き換えます。${carriedRanks ? '獲得した能力は引き継ぎます。' : 'すべての能力がランク0に戻ります。'}</p>
+          <p>${this.run ? '保存中の「' + getStageBlueprint(this.run.stage).title + '」の途中経過を置き換えます。' : ''}${carriedRanks ? '獲得した能力を引き継ぎます。' : '弾は6個、すべての能力はランク0から始まります。'}</p>
+          ${replay ? `<div class="replay-settings">
+            <label for="replay-pearls">一投の弾数 <output id="pearl-count">${available}</output> 個</label>
+            <input id="replay-pearls" type="range" min="1" max="${available}" value="${available}">
+            <small>この図の上限 ${cap}個 · 基礎ダメージ ${formatCombatValue(stagePearlDamage(stage))}</small>
+            <small>クリア済みの図では弾・能力の追加はありません。</small>
+          </div>` : ''}
+
         </div>
         <div class="home-actions">
           <button class="prologue-trigger-btn" id="keep-run">戻る</button>
-          <button class="home-link" id="replace-run">置き換えて始める</button>
+          <button class="home-link" id="replace-run">${replay ? 'この弾数で再挑戦' : 'はじめる'}</button>
         </div>
       </div>
     `);
     this.frame.querySelector('#keep-run')?.addEventListener('click', () => this.renderMenu(from));
-    this.frame.querySelector('#replace-run')?.addEventListener('click', () => this.startNewNight(stage, carriedRanks));
+    const slider = this.frame.querySelector<HTMLInputElement>('#replay-pearls');
+    slider?.addEventListener('input', () => { this.frame.querySelector('output')!.value = slider.value; });
+    this.frame.querySelector('#replace-run')?.addEventListener('click', () => this.startNewNight(stage, carriedRanks, slider?.valueAsNumber));
   }
 
   private continueRun(): void {
@@ -598,10 +624,9 @@ export class KintsugiApp {
     if (chainEl) {
       if (hud.phase === 'FLIGHT') {
         const next = magnitudeMilestones(hud.basePearlCount).find(n => n > hud.chainCount);
-        const grade = magnitudeOf(hud.chainCount, hud.basePearlCount);
         chainEl.textContent = next
-          ? `${grade.jp} · ${magnitudeOf(next, hud.basePearlCount).jp}まであと${next - hud.chainCount}`
-          : `${grade.jp} · ${hud.chainCount}コンボ`;
+          ? `${magnitudeOf(next, hud.basePearlCount).jp}まであと${next - hud.chainCount}`
+          : '';
       } else if (hud.phase === 'AIMING' || hud.phase === 'TRANSITION') {
         chainEl.textContent =
           hud.pearlDamage > 1 ? `×${hud.basePearlCount}　${formatCombatValue(hud.pearlDamage)}` : `×${hud.basePearlCount}`;
@@ -691,7 +716,7 @@ export class KintsugiApp {
     this.renderMenuHost(`
       <div class="menu-sheet" data-testid="privacy-sheet">
         <div class="menu-head">
-          <button class="text-back" id="btn-back-home">図</button>
+          <button class="text-back" id="btn-back-home">‹ ホーム</button>
           <div class="menu-title">プライバシー</div>
           <div class="menu-spacer"></div>
         </div>
@@ -767,7 +792,7 @@ export class KintsugiApp {
     this.renderMenuHost(`
       <div class="menu-sheet" data-testid="night-select">
         <div class="menu-head">
-          <button class="text-back" id="btn-back-home">図</button>
+          <button class="text-back" id="btn-back-home">‹ ホーム</button>
           <div class="menu-title">図譜</div>
           <div class="menu-spacer"></div>
         </div>
@@ -782,7 +807,7 @@ export class KintsugiApp {
       btn.addEventListener('click', () => {
         const n = Number((btn as HTMLElement).dataset.night);
         if (!n || !isNightUnlocked(n, this.record)) return;
-        this.requestNewNight(n, this.run?.ranks);
+        this.requestNewNight(n, this.run?.ranks ?? this.record.ranks ?? emptyRanks());
       });
     });
   }
@@ -829,7 +854,7 @@ export class KintsugiApp {
     this.renderMenuHost(`
       <div class="menu-sheet records-sheet">
         <div class="menu-head">
-          <button class="text-back" id="btn-back-home">図</button>
+          <button class="text-back" id="btn-back-home">‹ ホーム</button>
           <div class="menu-title">記録</div><div class="menu-spacer"></div>
         </div>
         <div class="record-list">
@@ -840,7 +865,7 @@ export class KintsugiApp {
           ${this.record.atlasComplete ? '<div><span>全天</span><strong>還</strong></div>' : ''}
         </div>
         <h3>図別・歴代ランキング</h3>
-        <label>図を選ぶ <select id="rank-stage">${options}</select></label>
+        <label class="stage-picker">図を選ぶ <select id="rank-stage">${options}</select></label>
         <p>この図を遊んだ全員の最高コンボ倍率順。同じ倍率は同順位です。</p>
         <div class="shared-ranks" aria-live="polite"></div>
         <details><summary>この端末のクリア履歴</summary><div class="stage-ranks">${this.rankingRows(selected) || 'この図のクリア履歴はありません。'}</div></details>
@@ -867,17 +892,16 @@ export class KintsugiApp {
     host.innerHTML = `
       <div class="clear-toast" data-testid="clear-toast">
         <section class="clear-card atlas-clear" aria-label="ラウンド結果">
-          <div class="clear-kicker">${this.cap(info.stage)}　${info.isBoss ? '核を割った' : '縫い上がった'}</div>
+          <div class="clear-kicker">${this.cap(info.stage)}　全消し</div>
           <div class="clear-title">${info.title}</div>
-          <div class="${result.newNight ? 'new-atlas-entry' : ''}">
-            ${this.figureSvg(info.stage, 248, 148, 'clear-glyph', true)}
-            ${result.newNight ? '<span>図譜に収録</span>' : ''}
-          </div>
-          <div class="round-grade">ラウンド最高等級<strong>${entry.grade.jp}</strong>
-            <span>${entry.peakPearls}珠の一投で${entry.peakChain}コンボ</span></div>
-          <div class="round-combo">最大コンボ <strong>${entry.maxCombo}</strong><small>${bestLine}</small></div>
-          <small>コンボは一投で星やボスにダメージを与えた回数です。</small>
-          ${info.nextPearlDamage > info.pearlDamage && !isCampaignFinale(info.stage) ? `<div class="clear-wound">次の図の基礎ダメージ　${formatCombatValue(info.pearlDamage)} → ${formatCombatValue(info.nextPearlDamage)}</div>` : ''}
+          <div class="round-grade">ラウンド最高等級<strong>${entry.grade.jp}</strong></div>
+          <table class="result-stats"><tbody>
+            <tr><th>最高等級の一投</th><td>${entry.peakPearls}珠 · ${entry.peakChain}コンボ</td></tr>
+            <tr><th>最大コンボ</th><td>${entry.maxCombo}</td></tr>
+            <tr><th>自己記録</th><td>${bestLine}</td></tr>
+            ${result.newNight ? '<tr><th>図譜</th><td>初収録</td></tr>' : ''}
+            ${!isCampaignFinale(info.stage) ? `<tr><th>次の基礎ダメージ</th><td>${formatCombatValue(info.nextPearlDamage)}</td></tr>` : ''}
+          </tbody></table>
           <details id="round-ranking"><summary>この図の全体ランキングを見る</summary><div class="stage-ranks"></div></details>
           <button class="prologue-trigger-btn" data-testid="result-next">${isCampaignFinale(info.stage) ? '還った星図を見る' : '次の図へ'}</button>
         </section>
@@ -995,13 +1019,7 @@ export class KintsugiApp {
     host.querySelector('#btn-mend-again')?.addEventListener('click', () => {
       sound.playKintsugiConvergence();
       this.clearCeremonyModal();
-      this.record.runsPlayed += 1;
-      saveRecord(this.record);
-      this.playing = true;
-      this.engine.beginRun(1, false, {
-        clear: this.record.peakClearPearls,
-        orbs: this.record.peakOrbPearls,
-      });
+      this.startNewNight(1, this.record.ranks ?? emptyRanks());
     });
     host.querySelector('#btn-broken-home')?.addEventListener('click', () => {
       this.clearCeremonyModal();
