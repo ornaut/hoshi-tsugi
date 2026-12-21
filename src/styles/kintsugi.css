@@ -1170,3 +1170,17 @@ a.home-link {
 
 .night-cell.next-unlock { opacity: 0.85; }
 .night-cell.next-unlock span { color: var(--ink); font-size: 12px; }
+
+.records-sheet { overflow-y: auto; }
+.records-sheet h3 { font-size: 18px; margin-bottom: 8px; }
+.records-sheet select { font: inherit; color: var(--ink); padding: 6px; }
+.records-sheet p, .atlas-clear small, .records-sheet details { font-size: 13px; }
+.stage-ranks { text-align: left; }
+.records-sheet details small, .stage-ranks small, .round-grade strong, .round-combo small { display: block; }
+.round-grade { margin: 12px 0; }
+.round-grade strong { font-size: 30px; color: var(--lamp-bright); }
+.round-grade span, .round-combo small { font-size: 13px; }
+.round-combo { margin: 12px 0; }
+.round-combo strong { font-size: 23px; }
+.records-sheet summary, .atlas-clear summary { padding: 12px 0; cursor: pointer; }
+.atlas-clear details { margin: 10px 0; border-block: 1px solid var(--line); }

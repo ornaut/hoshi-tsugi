@@ -20,6 +20,8 @@ import {
   loadRun,
   nightSelectCount,
   noteClear,
+  rankClears,
+  RankedClear,
   saveRecord,
   saveRun,
   SEASON_PLATE,
@@ -27,6 +29,10 @@ import {
 import { atlasFigure, magnitudeMilestones, magnitudeOf } from '../game/constellations';
 import { stageCaption } from '../game/visualTheme';
 import { noteStageClearedForAds } from '../native/ads';
+
+function escapeText(text: string): string {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
 
 const RANK_MARKS = ['', '1', '2', '3', '4', '5'];
 
@@ -336,10 +342,7 @@ export class KintsugiApp {
   private handleStageCleared(info: StageClearInfo): void {
     const result = noteClear(this.record, info);
     saveRecord(this.record);
-    if (isCampaignFinale(info.stage)) {
-      sound.playAtlasReturn();
-      return;
-    }
+    if (isCampaignFinale(info.stage)) sound.playAtlasReturn();
     if (result.newNight || result.newChain || result.newFigure) sound.playRecordBreak();
     this.renderClearToast(info, result);
     noteStageClearedForAds();
@@ -415,7 +418,7 @@ export class KintsugiApp {
           ${this.atlasSkySvg()}
           <div class="epilogue-metrics atlas-return-metrics">
             <div>縫った図<strong>${this.record.totalClears}</strong></div>
-            <div>最長の結星<strong>${this.record.longestResonance}</strong></div>
+            <div>最大コンボ<strong>${this.record.longestResonance}</strong></div>
             <div>開いた夜<strong>${nights}</strong></div>
           </div>
           <p class="atlas-return-note">図譜に、すべての座が残る。</p>
@@ -592,7 +595,7 @@ export class KintsugiApp {
         const grade = magnitudeOf(hud.chainCount, hud.basePearlCount);
         chainEl.textContent = next
           ? `${grade.jp} · ${magnitudeOf(next, hud.basePearlCount).jp}まであと${next - hud.chainCount}`
-          : `${grade.jp} · ${hud.chainCount}結星`;
+          : `${grade.jp} · ${hud.chainCount}コンボ`;
       } else if (hud.phase === 'AIMING' || hud.phase === 'TRANSITION') {
         chainEl.textContent =
           hud.pearlDamage > 1 ? `×${hud.basePearlCount}　${formatCombatValue(hud.pearlDamage)}` : `×${hud.basePearlCount}`;
@@ -778,96 +781,80 @@ export class KintsugiApp {
     });
   }
 
-  private renderRecords(): void {
-    const ranked = [...this.record.ledger].sort((a, b) => b.chain - a.chain).slice(0, 8);
-    const rows = ranked
-      .map(
-        (e, i) => `
-        <div class="rank-row">
-          <span class="rank-i">${String(i + 1).padStart(2, '0')}</span>
-          <span class="rank-name">${e.title}</span>
-          <strong>${e.chain}</strong>
-        </div>`
-      )
-      .join('');
+  private rankingRows(stage: number, current?: RankedClear): string {
+    const entries = this.record.clearsByStage[stage] ?? [];
+    return rankClears(entries).map(({ entry, rank }) => {
+      const here = entry === current;
+      return `<div class="rank-row ${here ? 'here' : ''}">
+        <span class="rank-i">${rank}位</span>
+        <span>${escapeText(entry.grade.jp)}${here ? '・今回' : ''}<small>${entry.peakPearls}珠で${entry.peakChain}コンボ · ${(entry.peakChain / entry.peakPearls).toLocaleString('ja-JP', {maximumFractionDigits: 2})}倍</small></span>
+        <span><strong>最大 ${entry.maxCombo}</strong><small>${new Date(entry.at).toLocaleDateString('ja-JP')}</small></span>
+      </div>`;
+    }).join('');
+  }
 
+  private renderRecords(): void {
+    const stages = Object.keys(this.record.clearsByStage).map(Number).sort((a, b) => a - b);
+    const selected = stages[0];
+    const options = stages.map(stage => `<option value="${stage}" ${stage === selected ? 'selected' : ''}>${this.cap(stage)}　${getStageBlueprint(stage).title}</option>`).join('');
+    const history = this.record.ledger.map(e => `<div class="rank-row"><span>${this.cap(e.stage)}</span><span>${escapeText(e.title)}<small>${new Date(e.at).toLocaleDateString('ja-JP')}</small></span><strong>${e.chain}コンボ</strong></div>`).join('');
     this.renderMenuHost(`
-      <div class="menu-sheet">
+      <div class="menu-sheet records-sheet">
         <div class="menu-head">
           <button class="text-back" id="btn-back-home">図</button>
-          <div class="menu-title">記録</div>
-          <div class="menu-spacer"></div>
+          <div class="menu-title">記録</div><div class="menu-spacer"></div>
         </div>
         <div class="record-list">
           <div><span>いちばん奥の図</span><strong>${this.record.highestCleared > 0 ? this.cap(this.record.highestCleared) : '—'}</strong></div>
-          <div><span>最長の結星</span><strong>${this.record.longestResonance}</strong></div>
-          <div><span>縫った図</span><strong>${this.record.totalClears}</strong></div>
+          <div><span>通算最大コンボ</span><strong>${this.record.longestResonance}</strong></div>
+          <div><span>クリア回数</span><strong>${this.record.totalClears}</strong></div>
           <div><span>開いた夜</span><strong>${this.record.runsPlayed}</strong></div>
           ${this.record.atlasComplete ? '<div><span>全天</span><strong>還</strong></div>' : ''}
         </div>
-        <div class="rank-head">結星 順位</div>
-        <div class="rank-list">${rows || '<p class="menu-lead">まだ図がない。</p>'}</div>
+        <h3>図別・歴代ランキング</h3>
+        ${options ? `<label>図を選ぶ <select id="rank-stage">${options}</select></label>
+          <p>この端末の記録。最高等級、同じ等級ならコンボ倍率の順。</p>
+          <div class="stage-ranks">${this.rankingRows(selected)}</div>` : '<p>次に図をクリアすると、ここに成績が残ります。</p>'}
+        ${history ? `<details><summary>旧記録の履歴（${this.record.ledger.length}件）</summary><p>旧版で保存した、クリア時の一投のコンボ数です。</p>${history}</details>` : ''}
       </div>
     `);
     this.frame.querySelector('#btn-back-home')?.addEventListener('click', () => this.renderMenu('home'));
+    this.frame.querySelector<HTMLSelectElement>('#rank-stage')?.addEventListener('change', event => {
+      const stage = Number((event.currentTarget as HTMLSelectElement).value);
+      const list = this.frame.querySelector('.stage-ranks');
+      if (list) list.innerHTML = this.rankingRows(stage);
+    });
   }
 
-  private renderClearToast(
-    info: StageClearInfo,
-    result: { newNight: boolean; newChain: boolean; newFigure: boolean; rank: number; total: number; figureBest: number }
-  ): void {
+  private renderClearToast(info: StageClearInfo, result: ReturnType<typeof noteClear>): void {
     const host = this.frame.querySelector('#ceremony-host') as HTMLElement;
-    const mag = magnitudeOf(info.chain, info.pearlCount);
-    const plate = SEASON_PLATE[info.season as keyof typeof SEASON_PLATE];
-    const stamps = [
-      result.newNight ? '<span class="new-stamp">新図</span>' : '',
-      result.newChain ? '<span class="new-stamp chain">最長 更新</span>' : '',
-      result.newFigure ? '<span class="new-stamp">この星座 更新</span>' : '',
-    ]
-      .filter(Boolean)
-      .join('');
-
-    const ranked = [...this.record.ledger].sort((a, b) => b.chain - a.chain).slice(0, 5);
-    const board = ranked
-      .map((e, i) => {
-        const here = i === result.rank - 1 && e.stage === info.stage && e.chain === info.chain;
-        return `<div class="rank-row ${here ? 'here' : ''}"><span class="rank-i">${String(i + 1).padStart(2, '0')}</span><span>${e.title}</span><strong>${e.chain}</strong></div>`;
-      })
-      .join('');
-
+    const { entry, previousBest } = result;
+    const bestLine = result.total === 1 ? 'この図の初記録'
+      : info.maxCombo > previousBest ? `自己ベスト更新　+${info.maxCombo - previousBest}`
+      : `この図の自己ベスト　${previousBest}コンボ`;
     host.innerHTML = `
-      <div class="clear-toast" id="clear-toast" data-testid="clear-toast">
-        <div class="clear-card atlas-clear">
-          <div class="clear-kicker">${this.cap(info.stage)}${plate ? `　${plate.jp}` : ''}</div>
-          <div class="clear-seal">${info.isBoss ? '核を割った' : '縫い上がった'}</div>
+      <div class="clear-toast" data-testid="clear-toast">
+        <section class="clear-card atlas-clear" aria-label="ラウンド結果">
+          <div class="clear-kicker">${this.cap(info.stage)}　${info.isBoss ? '核を割った' : '縫い上がった'}</div>
           <div class="clear-title">${info.title}</div>
           <div class="${result.newNight ? 'new-atlas-entry' : ''}">
             ${this.figureSvg(info.stage, 248, 148, 'clear-glyph', true)}
             ${result.newNight ? '<span>図譜に収録</span>' : ''}
           </div>
-          <div class="clear-stamps">${stamps}</div>
-          <div class="clear-metrics">
-            <div><span>等級</span><strong>${mag.jp}</strong></div>
-            <div class="chain-pop"><span>結星</span><strong>${info.chain}</strong></div>
-            <div><span>星</span><strong>×${info.pearlCount}</strong></div>
-          </div>
-          ${
-            info.nextPearlDamage > info.pearlDamage
-              ? `<div class="clear-wound">傷 ${formatCombatValue(info.pearlDamage)} → ${formatCombatValue(info.nextPearlDamage)}</div>`
-              : ''
-          }
-          <div class="clear-metrics slim">
-            <div>この図の最高<strong>${result.figureBest}</strong></div>
-            <div>通算最高<strong>${this.record.longestResonance}</strong></div>
-            <div>順位<strong>${result.rank}<em>/${result.total}</em></strong></div>
-          </div>
-          <div class="rank-list mini">${board}</div>
-          <div class="clear-hint">記録を見てから、タップで次の図へ</div>
-        </div>
-      </div>
-    `;
-
-    host.querySelector('#clear-toast')?.addEventListener('click', () => {
+          <div class="round-grade">ラウンド最高等級<strong>${entry.grade.jp}</strong>
+            <span>${entry.peakPearls}珠の一投で${entry.peakChain}コンボ</span></div>
+          <div class="round-combo">最大コンボ <strong>${entry.maxCombo}</strong><small>${bestLine}</small></div>
+          <small>コンボは一投で星やボスにダメージを与えた回数です。</small>
+          ${info.nextPearlDamage > info.pearlDamage && !isCampaignFinale(info.stage) ? `<div class="clear-wound">次の図の基礎ダメージ　${formatCombatValue(info.pearlDamage)} → ${formatCombatValue(info.nextPearlDamage)}</div>` : ''}
+          <details id="round-ranking"><summary>この図の記録を見る　${result.rank}位／${result.total}回</summary><div class="stage-ranks"></div></details>
+          <button class="prologue-trigger-btn" data-testid="result-next">${isCampaignFinale(info.stage) ? '還った星図を見る' : '次の図へ'}</button>
+        </section>
+      </div>`;
+    host.querySelector('details')?.addEventListener('toggle', event => {
+      const details = event.currentTarget as HTMLDetailsElement;
+      if (details.open) details.querySelector('.stage-ranks')!.innerHTML = this.rankingRows(info.stage, entry);
+    });
+    host.querySelector('button')?.addEventListener('click', () => {
       this.clearCeremonyModal();
       this.engine.skipClearHold();
     });
@@ -962,7 +949,7 @@ export class KintsugiApp {
 
           <div class="epilogue-metrics">
             <div>届いた図<strong>${this.cap(stageReached)}</strong></div>
-            <div>最長の結星<strong>${longestChain}</strong></div>
+            <div>最大コンボ<strong>${longestChain}</strong></div>
           </div>
 
           <button class="prologue-trigger-btn" id="btn-mend-again" data-testid="btn-mend-again">

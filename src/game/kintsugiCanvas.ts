@@ -5,6 +5,7 @@ import {
   BOSS_ARCHETYPES,
   BossForm,
   RunSnapshot,
+  RoundScore,
   SEALS_PER_AWAKENING,
   StageBlueprint,
   StageClearInfo,
@@ -300,6 +301,7 @@ export class KintsugiCanvasEngine {
   private killsSinceRecharge = 0;
   private lightningHitCounter = 0;
 
+  private roundScore: RoundScore = { peakChain: 0, peakPearls: 6, maxCombo: 0 };
   public chainCount = 0;
   private chainPopScale = 1;
   public longestChainInRun = 0;
@@ -336,7 +338,7 @@ export class KintsugiCanvasEngine {
     maxLife: number;
   }> = [];
   private lastHit: { x: number; y: number } | null = null;
-  private clearHoldMax = 12;
+
   private comboFlash = 0;
   private aimContact: { vesselId: number; x: number; y: number; nx: number; ny: number } | null =
     null;
@@ -540,13 +542,14 @@ export class KintsugiCanvasEngine {
     this.cradleX = snap.cradleX;
     this.pendingAwakening = false;
     this.fastForward = false;
-    this.setupStage(this.stage);
+    this.setupStage(this.stage, snap.roundScore);
     this.cb.onPrologueDismissed();
   }
 
   public exportRun(): RunSnapshot {
     return {
       stage: this.stage,
+      roundScore: this.phase === 'CLEARED' || this.phase === 'INTERLUDE' ? undefined : { ...this.roundScore },
       integrity: this.integrity,
       maxIntegrity: this.maxIntegrity,
       ranks: { ...this.ranks },
@@ -622,7 +625,8 @@ export class KintsugiCanvasEngine {
   // STAGE & BOSS GENERATOR
   // ============================================================================
 
-  public setupStage(stageNum: number): void {
+  public setupStage(stageNum: number, score?: RoundScore): void {
+    this.roundScore = score ? { ...score } : { peakChain: 0, peakPearls: this.getBasePearlCount(), maxCombo: 0 };
     const bp = getStageBlueprint(stageNum);
     this.currentBlueprint = bp;
     this.phase = 'AIMING';
@@ -1393,7 +1397,7 @@ export class KintsugiCanvasEngine {
 
     if (this.phase === 'CLEARED' || this.phase === 'TRANSITION') {
       this.updateVisualParticles(rawDt);
-      this.transitionTimer -= rawDt;
+      if (this.phase === 'TRANSITION') this.transitionTimer -= rawDt;
       this.clearBurstTimer = Math.max(0, this.clearBurstTimer - rawDt);
       if (this.transitionTimer <= 0) {
         this.finishClearHold();
@@ -2060,6 +2064,11 @@ export class KintsugiCanvasEngine {
   private incrementChain(x?: number, y?: number): void {
     this.chainCount += 1;
     const pearls = this.launchTotalThisVolley;
+    this.roundScore.maxCombo = Math.max(this.roundScore.maxCombo, this.chainCount);
+    if (this.chainCount * this.roundScore.peakPearls > this.roundScore.peakChain * pearls) {
+      this.roundScore.peakChain = this.chainCount;
+      this.roundScore.peakPearls = pearls;
+    }
     const milestone = magnitudeMilestones(pearls).includes(this.chainCount);
     this.chainPopScale = milestone ? 1.72 : Math.max(this.chainPopScale, 1.18);
     this.comboFlash = Math.max(this.comboFlash, milestone ? 1 : 0.38);
@@ -2267,8 +2276,7 @@ export class KintsugiCanvasEngine {
     this.awakeningSeals = this.pendingAwakening ? 0 : (this.stage % 3);
 
     this.phase = 'CLEARED';
-    this.clearHoldMax = finale ? 4.2 : bossJustCleared ? 16 : isConstellationStage(this.stage) ? 14 : 10;
-    this.transitionTimer = this.clearHoldMax;
+    this.transitionTimer = 1;
     this.clearBurstTimer = 0.9;
     this.shakeTimer = Math.max(this.shakeTimer, finale ? 0.45 : 0.22);
     this.shakeAmp = Math.max(this.shakeAmp, finale ? 9 : bossJustCleared ? 7 : 4);
@@ -2301,6 +2309,7 @@ export class KintsugiCanvasEngine {
       });
     }
 
+    this.persistRun();
     this.cb.onStageCleared({
       stage: this.stage,
       title: this.currentBlueprint.title,
@@ -2308,8 +2317,7 @@ export class KintsugiCanvasEngine {
       lucida: this.currentBlueprint.lucida,
       season: this.currentBlueprint.season,
       isBoss: bossJustCleared,
-      pearlCount: this.launchTotalThisVolley,
-      chain: this.chainCount,
+      ...this.roundScore,
       longestChain: this.longestChainInRun,
       pearlDamage: stagePearlDamage(this.stage),
       nextPearlDamage: stagePearlDamage(this.stage + 1),

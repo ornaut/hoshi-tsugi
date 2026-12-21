@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import * as fs from 'fs';
 import * as path from 'path';
 
-const OUT = path.resolve('/home/user/arkhe/playtest-descent');
+const OUT = path.resolve('playtest-descent');
 
 async function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
@@ -27,19 +27,19 @@ async function main() {
   });
   page.on('pageerror', (e) => pageErrors.push(String(e)));
 
-  await page.goto('http://localhost:5173/', { waitUntil: 'networkidle' });
+  await page.goto(process.env.PLAYTEST_URL ?? 'http://localhost:5173/', { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="prologue-veil"]');
   await page.locator('[data-testid="btn-open-curtain"]').click();
   await sleep(250);
 
   // PART A: Deterministically verify Boss Turn-by-Turn Descent, Heart Breach & Game Over!
-  console.log('1. Testing Boss Turn-by-Turn Descent & Seal Breach on STAGE 5...');
+  console.log('1. Testing Boss Turn-by-Turn Descent & Seal Breach on STAGE 12...');
   await page.evaluate(() => {
     const e = (window as any).__KINTSUGI__.engine;
-    e.stage = 5;
+    e.stage = 12;
     e.integrity = 2; // Test 1st breach repulse (2 -> 1), then 2nd breach Game Over (1 -> 0)!
     e.vessels = [];
-    e.setupStage(5);
+    e.setupStage(12);
     // Clear small escort vessels so ONLY the Boss tests pure Boss descent!
     e.vessels = [];
   });
@@ -119,8 +119,8 @@ async function main() {
     throw new Error(`Expected Game Over SHATTERED, got ${JSON.stringify(gameOverState)}`);
   }
 
-  // PART B: Restart fresh from STAGE 1 and organically play through STAGE 1 -> STAGE 6 defeating the descending Boss!
-  console.log('2. Playing organically STAGE 1 -> STAGE 6 defeating descending Boss...');
+  // PART B: Restart fresh from STAGE 1 and organically play through STAGE 1 -> STAGE 6 through the opening formations!
+  console.log('2. Playing organically STAGE 1 -> STAGE 6 through the opening formations...');
   await page.locator('[data-testid="btn-mend-again"]').click();
   await sleep(260);
 
@@ -128,6 +128,9 @@ async function main() {
   let reachedStage6 = false;
 
   for (let step = 0; step < 90; step++) {
+    if (await page.getByTestId('result-next').isVisible()) {
+      await page.getByTestId('result-next').click();
+    }
     if (await page.locator('[data-testid="interlude-modal"]').isVisible()) {
       await page.locator('[data-testid="talisman-0"]').click();
       await sleep(220);
@@ -143,8 +146,10 @@ async function main() {
       };
     });
 
+    if (step % 10 === 0) console.log('   Progress:', st);
+    if (st.phase === 'SHATTERED') break;
     if (st.stage >= 6) {
-      console.log(`   ✅ Defeated descending Boss & reached STAGE ${st.stage} with Integrity=${st.integrity}!`);
+      console.log(`   ✅ Reached STAGE ${st.stage} with Integrity=${st.integrity}!`);
       reachedStage6 = true;
       break;
     }
@@ -153,10 +158,10 @@ async function main() {
       const box = (await canvas.boundingBox())!;
       const aim = await page.evaluate(() => {
         const e = (window as any).__KINTSUGI__.engine;
-        if (e.stage === 1) return { nx: 0.49, ny: 0.25 };
         if (e.guardian) return { nx: e.guardian.x / 390, ny: e.guardian.y / 660 };
-        if (e.orbs.length > 0) return { nx: e.orbs[0].x / 390, ny: e.orbs[0].y / 660 };
-        if (e.vessels.length > 0) return { nx: e.vessels[0].x / 390, ny: e.vessels[0].y / 660 };
+        const targets = e.vessels.filter((v: { indestructible: boolean }) => !v.indestructible);
+        targets.sort((a: { y: number }, b: { y: number }) => b.y - a.y);
+        if (targets.length) return { nx: targets[0].x / 390, ny: targets[0].y / 660 };
         return { nx: 0.45, ny: 0.28 };
       });
 
@@ -166,10 +171,13 @@ async function main() {
       await page.mouse.up();
       await sleep(260);
 
-      if (await page.locator('[data-testid="btn-ff"]').isVisible()) {
-        await page.locator('[data-testid="btn-ff"]').click();
-      }
+      // The volley may finish while Playwright waits for this optional control.
+      await page.getByTestId('btn-ff').evaluate((button: HTMLButtonElement) => {
+        if (button.getClientRects().length) button.click();
+      });
       await sleep(720);
+    } else if (st.phase === 'FLIGHT') {
+      await page.waitForFunction(() => (window as any).__KINTSUGI__.engine.phase !== 'FLIGHT', undefined, { timeout: 60000 });
     } else {
       await sleep(360);
     }

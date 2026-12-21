@@ -4,6 +4,7 @@ import {
   CAMPAIGN_LENGTH,
   constellationForStage,
   geometryKindForStage,
+  magnitudeOf,
   GEOMETRY_PLATES,
   plateSeason,
   type GeometryKind,
@@ -352,6 +353,30 @@ export interface LedgerEntry {
   at: number;
 }
 
+export interface RoundScore {
+  peakChain: number;
+  peakPearls: number;
+  maxCombo: number;
+}
+
+export interface RankedClear extends RoundScore {
+  grade: ReturnType<typeof magnitudeOf>;
+  at: number;
+}
+
+function compareClears(a: RankedClear, b: RankedClear): number {
+  return a.grade.mag - b.grade.mag || b.peakChain * a.peakPearls - a.peakChain * b.peakPearls;
+}
+
+export function rankClears(entries: RankedClear[]) {
+  const sorted = [...entries].sort((a, b) => compareClears(a, b) || b.at - a.at);
+  let rank = 1;
+  return sorted.map((entry, i) => {
+    if (i && compareClears(entry, sorted[i - 1]) !== 0) rank = i + 1;
+    return { entry, rank };
+  });
+}
+
 export interface KintsugiRecord {
   highestStage: number;
   highestCleared: number;
@@ -361,13 +386,15 @@ export interface KintsugiRecord {
   runsPlayed: number;
   theme: VisualTheme;
   bestChainByStage: Record<string, number>;
-  ledger: LedgerEntry[];
+  ledger: LedgerEntry[]; // History from the final-volley scoring system.
+  clearsByStage: Record<string, RankedClear[]>;
   peakClearPearls: number;
   peakOrbPearls: number;
   atlasComplete: boolean;
 }
 
 export interface RunSnapshot {
+  roundScore?: RoundScore;
   stage: number;
   integrity: number;
   maxIntegrity: number;
@@ -379,21 +406,18 @@ export interface RunSnapshot {
   cradleX: number;
 }
 
-export interface StageClearInfo {
+export interface StageClearInfo extends RoundScore {
   stage: number;
   title: string;
   latin: string;
   lucida: string;
   season: string;
   isBoss: boolean;
-  pearlCount: number;
-  chain: number;
   longestChain: number;
   pearlDamage: bigint;
   nextPearlDamage: bigint;
 }
 
-const LEDGER_CAP = 24;
 
 export function emptyRanks(): Record<AbilityId, number> {
   return {
@@ -419,6 +443,7 @@ export function emptyRecord(): KintsugiRecord {
     theme: 'atlas',
     bestChainByStage: {},
     ledger: [],
+    clearsByStage: {},
     peakClearPearls: 0,
     peakOrbPearls: 0,
     atlasComplete: false,
@@ -439,6 +464,7 @@ export function loadRecord(): KintsugiRecord {
         runsPlayed: parsed.runsPlayed ?? 0,
         theme: 'atlas',
         bestChainByStage: parsed.bestChainByStage ?? {},
+        clearsByStage: parsed.clearsByStage ?? {},
         ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
         peakClearPearls: parsed.peakClearPearls ?? 0,
         peakOrbPearls: parsed.peakOrbPearls ?? 0,
@@ -451,47 +477,30 @@ export function loadRecord(): KintsugiRecord {
   return emptyRecord();
 }
 
-export function noteClear(rec: KintsugiRecord, info: StageClearInfo): {
-  newNight: boolean;
-  newChain: boolean;
-  newFigure: boolean;
-  rank: number;
-  total: number;
-  figureBest: number;
-} {
+export function noteClear(rec: KintsugiRecord, info: StageClearInfo) {
   const newNight = info.stage > rec.highestCleared;
-  const newChain = info.chain > rec.longestResonance;
+  const newChain = info.maxCombo > rec.longestResonance;
   const key = String(info.stage);
   const prevFigure = rec.bestChainByStage[key] ?? 0;
-  const newFigure = info.chain > prevFigure;
+  const newFigure = info.maxCombo > prevFigure;
 
   if (info.stage > rec.highestCleared) rec.highestCleared = info.stage;
   if (info.stage > rec.highestStage) rec.highestStage = info.stage;
   if (info.longestChain > rec.longestResonance) rec.longestResonance = info.longestChain;
-  if (info.chain > rec.longestResonance) rec.longestResonance = info.chain;
-  if (newFigure) rec.bestChainByStage[key] = info.chain;
+  if (info.maxCombo > rec.longestResonance) rec.longestResonance = info.maxCombo;
+  if (newFigure) rec.bestChainByStage[key] = info.maxCombo;
   rec.totalClears += 1;
 
-  rec.ledger.unshift({
-    stage: info.stage,
-    title: info.title,
-    latin: info.latin,
-    chain: info.chain,
-    pearls: info.pearlCount,
-    isBoss: info.isBoss,
-    at: Date.now(),
-  });
-  if (rec.ledger.length > LEDGER_CAP) rec.ledger.length = LEDGER_CAP;
-
-  const better = rec.ledger.filter((e) => e.chain > info.chain).length;
-  return {
-    newNight,
-    newChain,
-    newFigure,
-    rank: better + 1,
-    total: rec.ledger.length,
-    figureBest: rec.bestChainByStage[key] ?? info.chain,
+  const entries = rec.clearsByStage[key] ??= [];
+  const previousBest = entries.reduce((best, entry) => Math.max(best, entry.maxCombo), 0);
+  const entry: RankedClear = {
+    peakChain: info.peakChain, peakPearls: info.peakPearls, maxCombo: info.maxCombo,
+    grade: magnitudeOf(info.peakChain, info.peakPearls), at: Date.now(),
   };
+  entries.push(entry);
+  const rank = 1 + entries.filter(other => compareClears(other, entry) < 0).length;
+  return { newNight, newChain, newFigure, entry, rank, previousBest, total: entries.length };
+
 }
 
 export function saveRecord(rec: KintsugiRecord): void {
@@ -510,6 +519,7 @@ export function loadRun(): RunSnapshot | null {
     if (!parsed?.stage) return null;
     return {
       stage: parsed.stage,
+      roundScore: parsed.roundScore,
       integrity: parsed.integrity ?? 3,
       maxIntegrity: parsed.maxIntegrity ?? 3,
       ranks: { ...emptyRanks(), ...(parsed.ranks ?? {}) },
