@@ -1,3 +1,4 @@
+import { SharedRanks } from '../game/sharedRanks';
 import { sound } from '../audio/kintsugiAudio';
 import { KintsugiCanvasEngine, KintsugiHudState } from '../game/kintsugiCanvas';
 import {
@@ -44,6 +45,7 @@ export class KintsugiApp {
   private engine!: KintsugiCanvasEngine;
   private record: KintsugiRecord;
   private run: RunSnapshot | null;
+  private shared: SharedRanks;
   private choices: AbilityDef[] = [];
   private lastClearedStage = 1;
   private menu: MenuView = 'home';
@@ -53,6 +55,7 @@ export class KintsugiApp {
   constructor(root: HTMLElement) {
     this.root = root;
     this.record = loadRecord();
+    this.shared = new SharedRanks(this.record);
     this.run = loadRun();
     sound.enabled = this.record.soundOn;
 
@@ -195,6 +198,7 @@ export class KintsugiApp {
       onRunPersist: (snap) => {
         this.run = snap;
         saveRun(snap);
+        this.shared.note(snap.stage, snap.roundScore);
         const nextClear = Math.max(this.record.peakClearPearls, snap.stageClearBonusPearls);
         const nextOrbs = Math.max(this.record.peakOrbPearls, snap.collectedOrbPearls);
         if (nextClear !== this.record.peakClearPearls || nextOrbs !== this.record.peakOrbPearls) {
@@ -211,6 +215,7 @@ export class KintsugiApp {
         else this.engine.proceedAfterAwakening();
       },
       onVesselBroken: (stageReached, longestChain) => {
+        this.shared.note(stageReached, this.engine.exportRun().roundScore);
         this.noteProgress(stageReached, longestChain);
         this.run = null;
         clearRun();
@@ -340,6 +345,7 @@ export class KintsugiApp {
   }
 
   private handleStageCleared(info: StageClearInfo): void {
+    this.shared.note(info.stage, info);
     const result = noteClear(this.record, info);
     saveRecord(this.record);
     if (isCampaignFinale(info.stage)) sound.playAtlasReturn();
@@ -689,10 +695,10 @@ export class KintsugiApp {
           <div class="menu-title">プライバシー</div>
           <div class="menu-spacer"></div>
         </div>
-        <p class="menu-lead">星継はいま、端末の中だけに記録を置きます。アカウントは作りません。</p>
+        <p class="menu-lead">進行と能力は端末に保存します。図別ランキングには匿名で参加します。</p>
         <div class="record-list privacy-points">
-          <div><span>保存</span><strong>端末内のみ</strong></div>
-          <div><span>通信</span><strong>ゲーム本体はしない</strong></div>
+          <div><span>保存</span><strong>進行・能力は端末内</strong></div>
+          <div><span>通信</span><strong>図番号と成績を匿名で送信</strong></div>
           <div><span>広告</span><strong>なし</strong></div>
           <div><span>子ども向け</span><strong>対象外</strong></div>
         </div>
@@ -793,9 +799,31 @@ export class KintsugiApp {
     }).join('');
   }
 
+  private async showShared(host: HTMLElement, stage: number, offset = 0) {
+    const panel = document.createElement('div');
+    host.replaceChildren(panel);
+    panel.textContent = 'ランキングを読み込み中…';
+    try {
+      const board = await this.shared.board(stage, offset);
+      if (!panel.isConnected) return;
+      const rows = board.rows.map(row => `<div class="rank-row ${row.mine ? 'here' : ''}">
+        <span class="rank-i">${row.rank}位</span><span>${(row.mine ? 'あなた ' : '星詠み ') + escapeText(row.label)}
+        <small>${magnitudeOf(row.chain, row.pearls).jp} · ${(row.chain / row.pearls).toLocaleString('ja-JP', {maximumFractionDigits: 2})}倍</small></span>
+        <strong>最大 ${row.combo}</strong></div>`).join('');
+      panel.innerHTML = `<p>${board.total ? (board.own ? 'あなたは' + board.own + '位 ／ ' : '') + board.total + '人参加' : 'まだ参加者はいません。'}</p>${rows}
+        ${offset ? '<button class="home-link" data-prev>前の25人</button>' : ''}
+        ${offset + 25 < board.total ? '<button class="home-link" data-next>次の25人</button>' : ''}`;
+      panel.querySelector('[data-prev]')?.addEventListener('click', () => this.showShared(host, stage, offset - 25));
+      panel.querySelector('[data-next]')?.addEventListener('click', () => this.showShared(host, stage, offset + 25));
+    } catch {
+      panel.innerHTML = '<p>ランキングに接続できません。成績は端末に保存されています。</p><button class="home-link">再読み込み</button>';
+      panel.querySelector('button')?.addEventListener('click', () => this.showShared(host, stage, offset));
+    }
+  }
+
   private renderRecords(): void {
-    const stages = Object.keys(this.record.clearsByStage).map(Number).sort((a, b) => a - b);
-    const selected = stages[0];
+    const stages = Array.from({length: CAMPAIGN_LENGTH}, (_, i) => i + 1);
+    const selected = Math.min(CAMPAIGN_LENGTH, this.run?.stage ?? this.record.highestStage);
     const options = stages.map(stage => `<option value="${stage}" ${stage === selected ? 'selected' : ''}>${this.cap(stage)}　${getStageBlueprint(stage).title}</option>`).join('');
     const history = this.record.ledger.map(e => `<div class="rank-row"><span>${this.cap(e.stage)}</span><span>${escapeText(e.title)}<small>${new Date(e.at).toLocaleDateString('ja-JP')}</small></span><strong>${e.chain}コンボ</strong></div>`).join('');
     this.renderMenuHost(`
@@ -812,17 +840,21 @@ export class KintsugiApp {
           ${this.record.atlasComplete ? '<div><span>全天</span><strong>還</strong></div>' : ''}
         </div>
         <h3>図別・歴代ランキング</h3>
-        ${options ? `<label>図を選ぶ <select id="rank-stage">${options}</select></label>
-          <p>この端末の記録。最高等級、同じ等級ならコンボ倍率の順。</p>
-          <div class="stage-ranks">${this.rankingRows(selected)}</div>` : '<p>次に図をクリアすると、ここに成績が残ります。</p>'}
+        <label>図を選ぶ <select id="rank-stage">${options}</select></label>
+        <p>この図を遊んだ全員の最高コンボ倍率順。同じ倍率は同順位です。</p>
+        <div class="shared-ranks" aria-live="polite"></div>
+        <details><summary>この端末のクリア履歴</summary><div class="stage-ranks">${this.rankingRows(selected) || 'この図のクリア履歴はありません。'}</div></details>
         ${history ? `<details><summary>旧記録の履歴（${this.record.ledger.length}件）</summary><p>旧版で保存した、クリア時の一投のコンボ数です。</p>${history}</details>` : ''}
       </div>
     `);
     this.frame.querySelector('#btn-back-home')?.addEventListener('click', () => this.renderMenu('home'));
+    const sharedHost = this.frame.querySelector<HTMLElement>('.shared-ranks')!;
+    void this.showShared(sharedHost, selected);
     this.frame.querySelector<HTMLSelectElement>('#rank-stage')?.addEventListener('change', event => {
       const stage = Number((event.currentTarget as HTMLSelectElement).value);
       const list = this.frame.querySelector('.stage-ranks');
-      if (list) list.innerHTML = this.rankingRows(stage);
+      if (list) list.innerHTML = this.rankingRows(stage) || 'この図のクリア履歴はありません。';
+      void this.showShared(sharedHost, stage);
     });
   }
 
@@ -846,15 +878,15 @@ export class KintsugiApp {
           <div class="round-combo">最大コンボ <strong>${entry.maxCombo}</strong><small>${bestLine}</small></div>
           <small>コンボは一投で星やボスにダメージを与えた回数です。</small>
           ${info.nextPearlDamage > info.pearlDamage && !isCampaignFinale(info.stage) ? `<div class="clear-wound">次の図の基礎ダメージ　${formatCombatValue(info.pearlDamage)} → ${formatCombatValue(info.nextPearlDamage)}</div>` : ''}
-          <details id="round-ranking"><summary>この図の記録を見る　${result.rank}位／${result.total}回</summary><div class="stage-ranks"></div></details>
+          <details id="round-ranking"><summary>この図の全体ランキングを見る</summary><div class="stage-ranks"></div></details>
           <button class="prologue-trigger-btn" data-testid="result-next">${isCampaignFinale(info.stage) ? '還った星図を見る' : '次の図へ'}</button>
         </section>
       </div>`;
     host.querySelector('details')?.addEventListener('toggle', event => {
       const details = event.currentTarget as HTMLDetailsElement;
-      if (details.open) details.querySelector('.stage-ranks')!.innerHTML = this.rankingRows(info.stage, entry);
+      if (details.open) void this.showShared(details.querySelector<HTMLElement>('.stage-ranks')!, info.stage);
     });
-    host.querySelector('button')?.addEventListener('click', () => {
+    host.querySelector('[data-testid=result-next]')?.addEventListener('click', () => {
       this.clearCeremonyModal();
       this.engine.skipClearHold();
     });
