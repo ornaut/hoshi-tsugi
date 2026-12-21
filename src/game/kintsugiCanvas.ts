@@ -283,6 +283,7 @@ export class KintsugiCanvasEngine {
   private orbSlot = 0;
   private pendingAwakening = false;
   private choosingAbility = false;
+  private retryAfterAbility = false;
   private clearBurstTimer = 0;
 
   // Cradle & Thread State
@@ -489,6 +490,7 @@ export class KintsugiCanvasEngine {
     this.stageClearBonusPearls = 0;
     this.pendingAwakening = false;
     this.choosingAbility = false;
+    this.retryAfterAbility = false;
     this.fastForward = false;
     this.cradleX = TABLET_W * 0.5;
     this.aimAngle = -Math.PI * 0.5;
@@ -525,6 +527,7 @@ export class KintsugiCanvasEngine {
     this.replayPearls = replayPearls;
     this.pendingAwakening = false;
     this.choosingAbility = false;
+    this.retryAfterAbility = false;
     this.fastForward = false;
     this.ranks = { ...emptyRanks(), ...carriedRanks };
     this.cradleX = TABLET_W * 0.5;
@@ -548,8 +551,10 @@ export class KintsugiCanvasEngine {
     this.cradleX = snap.cradleX;
     this.pendingAwakening = false;
     this.choosingAbility = false;
+    this.retryAfterAbility = false;
     this.fastForward = false;
     if (snap.awaitingAbility) {
+      this.retryAfterAbility = !!snap.retryAfterAbility;
       this.currentBlueprint = getStageBlueprint(this.stage);
       this.phase = 'INTERLUDE';
       this.choosingAbility = true;
@@ -565,6 +570,7 @@ export class KintsugiCanvasEngine {
     return {
       stage: this.stage,
       replayPearls: this.replayPearls,
+      retryAfterAbility: this.retryAfterAbility,
       awaitingAbility: this.pendingAwakening || this.choosingAbility,
       roundScore: this.phase === 'CLEARED' || this.phase === 'INTERLUDE' ? undefined : { ...this.roundScore },
       integrity: this.integrity,
@@ -576,6 +582,12 @@ export class KintsugiCanvasEngine {
       longestChainInRun: this.longestChainInRun,
       cradleX: this.cradleX,
     };
+  }
+
+  public chooseAbilityBeforeReplay(): void {
+    this.retryAfterAbility = true;
+    this.persistRun();
+    this.skipClearHold();
   }
 
   public skipClearHold(): void {
@@ -595,6 +607,11 @@ export class KintsugiCanvasEngine {
 
   public proceedAfterAwakening(): void {
     this.choosingAbility = false;
+    if (this.retryAfterAbility) {
+      this.retryAfterAbility = false;
+      this.setupStage(this.stage);
+      return;
+    }
     this.replayPearls = undefined;
     this.stage += 1;
     if (isBossStage(this.stage - 1) && this.integrity < this.maxIntegrity) {
@@ -2201,16 +2218,16 @@ export class KintsugiCanvasEngine {
     }
 
     let breached = false;
-    let bossBreached = false;
+
 
     for (let i = this.vessels.length - 1; i >= 0; i--) {
       const v = this.vessels[i];
       if (v.anchored) continue;
       v.targetY += TURN_DESCENT_Y;
-      if (v.targetY + v.radius * 0.5 >= SEAL_LINE_Y) {
+      if (v.targetY + v.radius >= SEAL_LINE_Y) {
         breached = true;
         this.burstPorcelainShards(v.x, v.y, 9, true);
-        v.targetY -= 4 * TURN_DESCENT_Y;
+        v.y = v.targetY = SEAL_LINE_Y - v.radius;
       }
     }
 
@@ -2228,7 +2245,7 @@ export class KintsugiCanvasEngine {
       const breachCenterY = SEAL_LINE_Y - g.armorR;
       if (g.targetY >= breachCenterY) {
         breached = true;
-        bossBreached = true;
+        g.y = g.targetY = breachCenterY;
       }
     }
 
@@ -2238,35 +2255,12 @@ export class KintsugiCanvasEngine {
     }
 
     if (breached) {
-      this.integrity -= 1;
-      this.shakeTimer = 0.32;
-      this.shakeAmp = 7.5;
-      this.veilAlpha = 0.36;
-      this.veilColor = this.skin.vermilion;
+      this.integrity = 0;
+      this.phase = 'SHATTERED';
       sound.playPorcelainShatter(true);
-
-      if (this.integrity <= 0) {
-        this.phase = 'SHATTERED';
-        this.emitHud();
-        this.cb.onVesselBroken(this.stage, this.longestChainInRun);
-        return;
-      }
-
-      // If Integrity remains after a Boss breach, the Sacrificial Seal blasts the Boss back 4 steps!
-      if (bossBreached && this.guardian) {
-        const g = this.guardian;
-        g.targetY = SEAL_LINE_Y - g.armorR - BOSS_DESCENT_Y * 4;
-        this.ripples.push({
-          x: g.x,
-          y: SEAL_LINE_Y,
-          r: 14,
-          maxR: 180,
-          color: this.skin.vermilion,
-          alpha: 0.95,
-          lineWidth: 2.6,
-        });
-        this.spawnWhisper(g.x, SEAL_LINE_Y - 24, '敷居が弾いた', '#FF8E82', 14);
-      }
+      this.emitHud();
+      this.cb.onVesselBroken(this.stage, this.longestChainInRun);
+      return;
     } else if (this.guardian) {
       const turnsLeft = this.getGuardianTurnsUntilBreach();
       if (turnsLeft === 2) {
@@ -2555,10 +2549,15 @@ export class KintsugiCanvasEngine {
       );
     }
 
-    ctx.fillStyle = this.skin.bg;
-    ctx.fillRect(0, 0, TABLET_W, TABLET_H);
+    const mapBehindCanvas = this.canvas.dataset?.mapPaper === 'true';
+    if (mapBehindCanvas) {
+      ctx.clearRect(-16, -16, TABLET_W + 32, TABLET_H + 32);
+    } else {
+      ctx.fillStyle = this.skin.bg;
+      ctx.fillRect(0, 0, TABLET_W, TABLET_H);
+    }
 
-    if (this.skin.bgImage && this.bgImage.complete && this.bgImage.naturalWidth > 0) {
+    if (!mapBehindCanvas && this.skin.bgImage && this.bgImage.complete && this.bgImage.naturalWidth > 0) {
       ctx.globalAlpha = this.skin.bgAlpha;
       ctx.drawImage(this.bgImage, 0, 0, TABLET_W, TABLET_H);
       ctx.globalAlpha = 1;

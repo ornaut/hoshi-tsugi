@@ -430,6 +430,7 @@ export interface KintsugiRecord {
 
 export interface RunSnapshot {
   awaitingAbility?: boolean;
+  retryAfterAbility?: boolean;
   replayPearls?: number;
   roundScore?: RoundScore;
   stage: number;
@@ -565,6 +566,7 @@ export function loadRun(): RunSnapshot | null {
     const parsed = JSON.parse(raw);
     if (!parsed?.stage) return null;
     return {
+      retryAfterAbility: parsed.retryAfterAbility === true,
       awaitingAbility: parsed.awaitingAbility === true,
       replayPearls: parsed.replayPearls,
       stage: parsed.stage,

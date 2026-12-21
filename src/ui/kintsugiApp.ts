@@ -120,12 +120,6 @@ export class KintsugiApp {
             <span class="awakening-dots" id="hud-awake-dots" title="次の星座まで"></span>
           </div>
 
-          <div class="integrity-vessels" id="hud-vessels" data-testid="hud-vessels" title="灯">
-            <span class="vessel-pip"></span>
-            <span class="vessel-pip"></span>
-            <span class="vessel-pip"></span>
-          </div>
-
           <div class="utility-glyphs">
             <button class="glyph-btn" id="btn-sound" title="音の入切">${this.record.soundOn ? '音' : '静'}</button>
             <button class="glyph-btn" id="btn-prologue" data-testid="btn-prologue" title="図へ戻る">図</button>
@@ -145,7 +139,7 @@ export class KintsugiApp {
         </div>
 
         <main class="tablet-stage" id="tablet-stage">
-          <canvas id="kintsugi-canvas" data-testid="kintsugi-canvas"></canvas>
+          <canvas id="kintsugi-canvas" data-map-paper="true" data-testid="kintsugi-canvas"></canvas>
           <div id="prologue-host"></div>
         </main>
 
@@ -226,10 +220,12 @@ export class KintsugiApp {
       onVesselBroken: (stageReached, longestChain) => {
         this.shared.note(stageReached, this.engine.exportRun().roundScore);
         this.noteProgress(stageReached, longestChain);
-        this.run = null;
-        clearRun();
+        const snap = this.engine.exportRun();
+        this.run = { ...snap, integrity: snap.maxIntegrity, roundScore: undefined };
+        saveRun(this.run);
         this.playing = false;
-        this.renderBrokenModal(stageReached, longestChain);
+        this.renderBrokenModal(stageReached, snap.roundScore?.maxCombo ?? 0);
+
       },
       onAtlasComplete: (info) => this.handleAtlasComplete(info),
     });
@@ -376,6 +372,7 @@ export class KintsugiApp {
   private handleStageCleared(info: StageClearInfo): void {
     this.shared.note(info.stage, info);
     this.record.rewarded[info.stage] = true;
+    if (isCampaignFinale(info.stage)) this.record.atlasComplete = true;
     const result = noteClear(this.record, info);
     saveRecord(this.record);
     if (isCampaignFinale(info.stage)) sound.playAtlasReturn();
@@ -487,7 +484,10 @@ export class KintsugiApp {
     const stage = this.frame.querySelector('#tablet-stage') as HTMLElement;
     if (!stage) return;
     const rect = stage.getBoundingClientRect();
-    this.engine.resizeToStage(Math.max(260, rect.width), Math.max(360, rect.height));
+    this.engine.resizeToStage(rect.width, rect.height);
+    const canvas = stage.querySelector('canvas')!;
+    stage.style.setProperty('--board-width', canvas.style.width);
+    stage.style.setProperty('--board-height', canvas.style.height);
   }
 
   private syncHud(hud: KintsugiHudState): void {
@@ -518,15 +518,6 @@ export class KintsugiApp {
         }
         awakeDots.innerHTML = dHtml;
       }
-    }
-
-    const vesselsEl = this.frame.querySelector('#hud-vessels');
-    if (vesselsEl) {
-      let html = '';
-      for (let i = 0; i < hud.maxIntegrity; i++) {
-        html += `<span class="vessel-pip ${i >= hud.vesselsIntegrity ? 'broken' : ''}"></span>`;
-      }
-      vesselsEl.innerHTML = html;
     }
 
     const crestStrip = this.frame.querySelector('#ability-crest-strip') as HTMLElement | null;
@@ -646,6 +637,7 @@ export class KintsugiApp {
 
   private renderMenuHost(html: string): void {
     const host = this.frame.querySelector('#prologue-host') as HTMLElement;
+    this.frame.classList.toggle('map-menu', Boolean(html));
     if (host) host.innerHTML = html;
   }
 
@@ -674,6 +666,7 @@ export class KintsugiApp {
       <div class="prologue-veil" data-testid="prologue-veil">
         <div class="home-main">
           ${returned ? '<div class="epilogue-stamp gold home-atlas-seal">全天還</div>' : ''}
+          <button class="map-sound" id="home-sound" aria-label="音の切り替え">音 ${this.record.soundOn ? '入' : '切'}</button>
           <div class="atlas-title">星継</div>
           <div class="atlas-rule"></div>
           <div class="atlas-blurb">${returned ? '八十八の図は、還った。' : '落ちた星を金で縫い、<br>図に還す。'}</div>
@@ -691,6 +684,10 @@ export class KintsugiApp {
       </div>
     `);
 
+    this.frame.querySelector('#home-sound')?.addEventListener('click', event => {
+      this.frame.querySelector<HTMLButtonElement>('#btn-sound')!.click();
+      (event.currentTarget as HTMLElement).textContent = '音 ' + (this.record.soundOn ? '入' : '切');
+    });
     this.frame.querySelector('#btn-open-curtain')?.addEventListener('click', () => {
       this.requestNewNight(1);
     });
@@ -905,11 +902,29 @@ export class KintsugiApp {
           </tbody></table>
           <details id="round-ranking"><summary>この図の全体ランキングを見る</summary><div class="stage-ranks"></div></details>
           <button class="prologue-trigger-btn" data-testid="result-next">${isCampaignFinale(info.stage) ? '還った星図を見る' : '次の図へ'}</button>
+          <div class="result-links"><button data-result-retry>再プレイ</button><button data-result-home>ホーム</button></div>
         </section>
       </div>`;
     host.querySelector('details')?.addEventListener('toggle', event => {
       const details = event.currentTarget as HTMLDetailsElement;
       if (details.open) void this.showShared(details.querySelector<HTMLElement>('.stage-ranks')!, info.stage);
+    });
+    host.querySelector('[data-result-retry]')?.addEventListener('click', () => {
+      const snap = this.engine.exportRun();
+      this.clearCeremonyModal();
+      if (snap.awaitingAbility) this.engine.chooseAbilityBeforeReplay();
+      else this.startNewNight(info.stage, snap.ranks, snap.replayPearls);
+    });
+    host.querySelector('[data-result-home]')?.addEventListener('click', () => {
+      const snap = this.engine.exportRun();
+      if (isCampaignFinale(info.stage)) {
+        this.record.atlasComplete = true;
+        saveRecord(this.record);
+        clearRun();
+      } else {
+        saveRun(snap.awaitingAbility ? snap : { ...snap, stage: info.stage + 1, replayPearls: undefined, roundScore: undefined });
+      }
+      this.goHome(false);
     });
     host.querySelector('[data-testid=result-next]')?.addEventListener('click', () => {
       this.clearCeremonyModal();
@@ -996,36 +1011,24 @@ export class KintsugiApp {
     });
   }
 
-  private renderBrokenModal(stageReached: number, longestChain: number): void {
+  private renderBrokenModal(stage: number, maxCombo: number): void {
     const host = this.frame.querySelector('#ceremony-host') as HTMLElement;
     host.innerHTML = `
-      <div class="ceremony-modal" data-testid="broken-modal">
-        <div class="epilogue-box">
-          <div class="epilogue-stamp">星が落ちた</div>
-          <div class="ceremony-title">今夜の図は、ここまで</div>
-
-          <div class="epilogue-metrics">
-            <div>届いた図<strong>${this.cap(stageReached)}</strong></div>
-            <div>最大コンボ<strong>${longestChain}</strong></div>
-          </div>
-
-          <button class="prologue-trigger-btn" id="btn-mend-again" data-testid="btn-mend-again">
-            もう一度、縫う
-          </button>
-          <button class="home-link dim" id="btn-broken-home">図へ戻る</button>
-        </div>
-      </div>
-    `;
-
-    host.querySelector('#btn-mend-again')?.addEventListener('click', () => {
-      sound.playKintsugiConvergence();
+      <div class="clear-toast" data-testid="broken-modal">
+        <section class="clear-card atlas-clear" aria-label="ラウンド失敗">
+          <div class="clear-kicker">${this.cap(stage)}　${getStageBlueprint(stage).title}</div>
+          <h2 class="clear-title">ラウンド失敗</h2>
+          <p>星が地平線に届きました。</p>
+          <table class="result-stats"><tbody><tr><th>最大コンボ</th><td>${maxCombo}</td></tr></tbody></table>
+          <button class="prologue-trigger-btn" data-testid="btn-mend-again">再プレイ</button>
+          <div class="result-links"><button data-result-home>ホーム</button></div>
+        </section>
+      </div>`;
+    host.querySelector('[data-testid=btn-mend-again]')?.addEventListener('click', () => {
       this.clearCeremonyModal();
-      this.startNewNight(1, this.record.ranks ?? emptyRanks());
+      this.continueRun();
     });
-    host.querySelector('#btn-broken-home')?.addEventListener('click', () => {
-      this.clearCeremonyModal();
-      this.goHome(false);
-    });
+    host.querySelector('[data-result-home]')?.addEventListener('click', () => this.goHome(false));
   }
 
   private clearCeremonyModal(): void {

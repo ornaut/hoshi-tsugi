@@ -73,14 +73,18 @@ type Engine = {
   guardian: {x: number; y: number; hp: bigint} | null;
   beginRun(stage: number, fire: boolean, inventory: {clear: number; orbs: number}, ranks: ReturnType<typeof emptyRanks>): void;
   releaseGoldenPearls(): void;
+  slashesLeft: number;
+  pearls: unknown[];
+  triggerKintsugiConvergence(x: number, y: number): boolean;
   update(dt: number): void;
   getBasePearlCount(): number;
   replayCap?: number;
 };
 
-function campaignRanks(stage: number) {
+function campaignRanks(stage: number, withSlash: boolean) {
   const ranks = emptyRanks();
   const priority: AbilityId[] = ['gold_lightning', 'pearl_surge', 'chain_burst', 'piercing_gold', 'sky_string', 'twin_ring', 'bounce_split'];
+  if (withSlash) priority.unshift('kintsugi_slash');
   for (let i = 1; i < stage; i++) {
     if (!isAwakeningStage(i)) continue;
     const id = priority.find(k => {
@@ -98,7 +102,7 @@ function seedTrial(stage: number, trial: number) {
 }
 
 function attempt(engine: Engine, stage: number, trial: number, limit?: number) {
-  engine.beginRun(stage, false, {clear: constellationClearsBefore(stage), orbs: Math.ceil((stage - 1) / 3)}, campaignRanks(stage));
+  engine.beginRun(stage, false, {clear: constellationClearsBefore(stage), orbs: Math.ceil((stage - 1) / 3)}, campaignRanks(stage, trial % 2 === 1));
   engine.replayCap = limit;
   const pearls = engine.getBasePearlCount();
   let volleys = 0;
@@ -114,6 +118,10 @@ function attempt(engine: Engine, stage: number, trial: number, limit?: number) {
       engine.releaseGoldenPearls();
       engine.fastForward = true;
       volleys++;
+    }
+    if (engine.phase === 'FLIGHT' && engine.slashesLeft && engine.pearls.length >= Math.min(32, pearls / 2)) {
+      const target = engine.guardian ?? engine.vessels.filter(v => !v.indestructible).sort((a,b) => b.y - a.y)[0];
+      if (target) engine.triggerKintsugiConvergence(target.x, target.y);
     }
     engine.update(1 / 30);
   }

@@ -117,24 +117,6 @@ body {
   background: var(--lamp);
 }
 
-.integrity-vessels {
-  display: flex;
-  gap: 8px;
-}
-
-.vessel-pip {
-  width: 8px;
-  height: 8px;
-  background: transparent;
-  border: 1px solid var(--lamp);
-  transform: rotate(45deg);
-}
-
-.vessel-pip.broken {
-  border-color: var(--cinnabar);
-  opacity: 0.4;
-}
-
 .utility-glyphs {
   display: flex;
   gap: 10px;
@@ -1204,3 +1186,75 @@ a.home-link {
 
 .result-stats .damage-change { white-space: nowrap; }
 .best-note { color: var(--lamp); margin-inline-end: .6em; }
+
+/* The paper runs behind the HUD and the playfield. The canvas owns the wall lines. */
+#app {
+  --map-paper: url('/assets/atlas-paper.webp');
+  background: #e6d6b6 var(--map-paper) center / cover;
+}
+.lacquer-frame {
+  width: min(100%, max(420px, 64dvh));
+  max-width: none; height: 100dvh; max-height: none;
+  background: transparent; box-shadow: none; outline: none;
+}
+.top-margin, .bottom-margin, .ability-crest-strip, .guardian-strip {
+  background: transparent; border: 0;
+}
+.map-menu .top-margin, .map-menu .bottom-margin { display: none; }
+#prologue-host {
+  inset: 50% auto auto 50%;
+  width: var(--board-width, 100%); height: var(--board-height, 100%);
+  transform: translate(-50%, -50%);
+}
+#prologue-host .menu-sheet {
+  inset: 4% 6%;
+  padding: 0 clamp(8px, 2vw, 16px) 10px;
+  color: #30271a;
+}
+.menu-head { margin: 0 0 8px; border-bottom: 1px solid #97805b; }
+.menu-title { font-weight: 600; }
+.menu-sheet .menu-lead, .record-list > div, .records-sheet p, .records-sheet summary {
+  color: #443622; font-family: var(--display); font-style: normal; font-size: 14px;
+}
+.records-sheet .record-list > div { padding-block: 9px; }
+.records-sheet .rank-i, .records-sheet small { color: #554326; }
+.stage-picker {
+  position: relative; display: flex; align-items: center; gap: 12px;
+  padding: 2px 0; border-block: 1px solid #92774f; font-size: 14px;
+}
+.stage-picker::after {
+  content: ''; width: 7px; height: 7px; border: solid #654d2a;
+  border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+  position: absolute; right: 7px; pointer-events: none;
+}
+.stage-picker select {
+  appearance: none; flex: 1; min-width: 0; width: auto;
+  padding: 6px 23px 6px 4px; color: var(--ink);
+  background: transparent; border: 0; border-radius: 0;
+  font: 600 16px var(--display); text-align: right;
+}
+.stage-picker:focus-within { outline: 2px solid #84642c; outline-offset: 2px; }
+.stage-picker option { color: var(--ink); background: #f4e8cf; }
+.map-sound {
+  position: absolute; top: 5%; right: 8%; min-height: 40px;
+  pointer-events: auto; font: inherit; color: #584325; background: none; border: 0; cursor: pointer;
+}
+#ceremony-host:has([data-testid="interlude-modal"]) {
+  position: fixed;
+  background: #e8d9ba var(--map-paper) center / cover;
+  overflow-y: auto;
+}
+.ceremony-modal[data-testid="interlude-modal"] {
+  position: relative; width: min(100%, 430px); min-height: 100%; margin: auto;
+  padding: max(22px, env(safe-area-inset-top)) 30px max(22px, env(safe-area-inset-bottom));
+  background: none; color: #322718;
+}
+.ceremony-modal .ceremony-sub, .ceremony-modal .talisman-effect { color: #483923; }
+.result-links { display: flex; justify-content: center; gap: 18px; }
+.result-links button {
+  min-height: 44px; color: #554326; border: 0; background: none;
+  font: 15px var(--display); cursor: pointer;
+}
+.records-sheet .shared-ranks small { display: block; margin-top: 2px; font-size: 12px; }
+.records-sheet .rank-row { font-size: 14px; grid-template-columns: minmax(32px, auto) 1fr auto; }
+.records-sheet .rank-i { color: #524024; font-weight: 600; }
