@@ -378,6 +378,7 @@ export function rankClears(entries: RankedClear[]) {
 }
 
 export interface KintsugiRecord {
+  shared?: import('./sharedRanks').SharedState;
   highestStage: number;
   highestCleared: number;
   longestResonance: number;
@@ -456,6 +457,7 @@ export function loadRecord(): KintsugiRecord {
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
+        shared: parsed.shared,
         highestStage: parsed.highestStage ?? 1,
         highestCleared: parsed.highestCleared ?? Math.max(0, (parsed.highestStage ?? 1) - 1),
         longestResonance: parsed.longestResonance ?? 0,

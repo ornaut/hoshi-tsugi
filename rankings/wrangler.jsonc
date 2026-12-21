@@ -1,0 +1,11 @@
+{
+  "name": "hoshi-tsugi-rankings",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "hoshi-tsugi-rankings",
+    "database_id": "64b76231-4be3-4f4b-83a9-306f88240176"
+  }]
+}
