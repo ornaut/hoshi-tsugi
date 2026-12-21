@@ -73,9 +73,6 @@ body {
   z-index: 10;
 }
 
-.top-margin.prologue-dim {
-  opacity: 0.35;
-}
 
 .act-inscription {
   display: flex;
@@ -101,21 +98,8 @@ body {
   white-space: nowrap;
 }
 
-.awakening-dots {
-  display: inline-flex;
-  gap: 5px;
-}
 
-.awake-dot {
-  width: 4px;
-  height: 4px;
-  border: 1px solid var(--lamp);
-  background: transparent;
-}
 
-.awake-dot.filled {
-  background: var(--lamp);
-}
 
 .utility-glyphs {
   display: flex;
@@ -1200,7 +1184,7 @@ a.home-link {
 .top-margin, .bottom-margin, .ability-crest-strip, .guardian-strip {
   background: transparent; border: 0;
 }
-.map-menu .top-margin, .map-menu .bottom-margin { display: none; }
+.map-menu .bottom-margin { display: none; }
 #prologue-host {
   inset: 50% auto auto 50%;
   width: var(--board-width, 100%); height: var(--board-height, 100%);
@@ -1235,10 +1219,6 @@ a.home-link {
 }
 .stage-picker:focus-within { outline: 2px solid #84642c; outline-offset: 2px; }
 .stage-picker option { color: var(--ink); background: #f4e8cf; }
-.map-sound {
-  position: absolute; top: 5%; right: 8%; min-height: 40px;
-  pointer-events: auto; font: inherit; color: #584325; background: none; border: 0; cursor: pointer;
-}
 #ceremony-host:has([data-testid="interlude-modal"]) {
   position: fixed;
   background: #e8d9ba var(--map-paper) center / cover;
@@ -1261,3 +1241,45 @@ a.home-link {
 .lamp-revive { display: block; margin: 14px auto 5px; min-height: 44px; padding: 8px 14px; border: 1px solid #92774f; color: #3a2c18; background: #efdfbd; font: inherit; cursor: pointer; }
 .lamp-revive:disabled { opacity: .65; cursor: default; }
 [data-ad-status] { display: block; }
+
+/* The atlas header stays in place as the reader moves between the map and a round. */
+.top-margin, .map-menu .top-margin {
+  display: flex; flex: none; position: relative; z-index: 32;
+  height: calc(48px + env(safe-area-inset-top, 0px)); padding-inline: 16px;
+}
+.map-menu .act-inscription, .map-menu #btn-prologue,
+.lacquer-frame:has(#ceremony-host > *) .act-inscription,
+.lacquer-frame:has(#ceremony-host > *) #btn-prologue { visibility: hidden; }
+.utility-glyphs { gap: 4px; margin-left: auto; }
+.glyph-btn {
+  min-width: 44px; min-height: 44px; font: 14px var(--display);
+  color: #48351d; letter-spacing: .04em;
+}
+.glyph-btn:focus-visible, .ff-btn:focus-visible { outline: 2px solid #71451e; outline-offset: -2px; }
+.act-sub { color: #665032; font: 13px var(--display); flex: none; }
+.act-kanji {
+  font: 600 19px var(--display); letter-spacing: .06em; color: #352918;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ability-crest-strip { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; gap: 12px; }
+.crest-chip { color: #604a2b; }
+.guardian-strip { padding-block: 2px 5px; }
+.bottom-margin {
+  flex: none; height: calc(60px + env(safe-area-inset-bottom, 0px));
+  gap: 8px; padding-inline: 16px;
+}
+.turn-info { min-width: 0; display: grid; gap: 2px; }
+.resonance-note { font: 600 15px var(--display); color: #362a19; letter-spacing: .01em; }
+.slash-seal { color: #5a462c; font: 12px var(--display); gap: 4px; }
+.slash-pips:empty { display: none; }
+.bottom-right-group { flex: none; gap: 6px; }
+.ff-btn { height: 44px; min-width: 44px; border: 0; outline: 0; background: transparent; letter-spacing: 0; }
+.ff-btn.active { background: #60492c; color: #fff5dd; }
+.breach-note { font: 600 13px var(--display); color: #725021; white-space: nowrap; }
+.breach-note[data-turns="2"] { color: #833b1a; }
+.breach-note[data-turns="1"] { color: #86251b; border-bottom: 2px solid; }
+#ceremony-host:has(> *) { top: calc(48px + env(safe-area-inset-top, 0px)); }
+@media (max-width: 360px) {
+  .bottom-margin, .top-margin { padding-inline: 9px; }
+  .bottom-right-group { gap: 2px; }
+}

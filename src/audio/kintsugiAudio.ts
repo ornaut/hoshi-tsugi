@@ -4,7 +4,15 @@
 
 class KintsugiAudioEngine {
   private ctx: AudioContext | null = null;
-  public enabled = true;
+  private output: GainNode | null = null;
+  private soundOn = true;
+  private backgrounded = false;
+
+  public get enabled(): boolean { return this.soundOn; }
+  public set enabled(on: boolean) {
+    this.soundOn = on;
+    if (this.output) this.output.gain.value = on ? 1 : 0;
+  }
 
   private lastChimeAt = 0;
   private lastReleaseAt = 0;
@@ -32,12 +40,16 @@ class KintsugiAudioEngine {
   ];
 
   private ensure(): AudioContext | null {
-    if (!this.enabled) return null;
+    if (!this.enabled || this.backgrounded || typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AC =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AC) this.ctx = new AC();
+      if (AC) {
+        this.ctx = new AC();
+        this.output = this.ctx.createGain();
+        this.output.connect(this.ctx.destination);
+      }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -51,6 +63,7 @@ class KintsugiAudioEngine {
 
   /** アプリが裏に行ったとき。音を止める。 */
   public duck(): void {
+    this.backgrounded = true;
     if (this.ctx && this.ctx.state === 'running') {
       this.ctx.suspend().catch(() => {});
     }
@@ -58,8 +71,29 @@ class KintsugiAudioEngine {
 
   /** 表に戻ったとき。音がオンなら再開。 */
   public unduck(): void {
+    this.backgrounded = false;
     if (!this.enabled) return;
     this.ensure();
+  }
+
+  public playBreachWarning(turns: number): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const count = 4 - turns;
+    for (let i = 0; i < count; i++) {
+      const start = ctx.currentTime + i * 0.17;
+      const bell = ctx.createOscillator();
+      const envelope = ctx.createGain();
+      bell.type = 'triangle';
+      bell.frequency.value = this.scaleHz[3 - i];
+      envelope.gain.setValueAtTime(0.0001, start);
+      envelope.gain.exponentialRampToValueAtTime(0.055, start + 0.014);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
+      bell.connect(envelope);
+      envelope.connect(this.output!);
+      bell.start(start);
+      bell.stop(start + 0.29);
+    }
   }
 
   public playThreadTick(stepIndex: number): void {
@@ -77,7 +111,7 @@ class KintsugiAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.output!);
     osc.start(now);
     osc.stop(now + 0.055);
   }
@@ -100,7 +134,7 @@ class KintsugiAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.output!);
     osc.start(now);
     osc.stop(now + 0.08);
   }
@@ -134,7 +168,7 @@ class KintsugiAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + decay);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.output!);
       osc.start(now);
       osc.stop(now + decay + 0.015);
     });
@@ -154,7 +188,7 @@ class KintsugiAudioEngine {
       g.gain.setValueAtTime(0.065, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.output!);
       osc.start(t);
       osc.stop(t + 0.3);
     });
@@ -184,7 +218,7 @@ class KintsugiAudioEngine {
 
     osc.connect(lp);
     lp.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.output!);
     osc.start(now);
     osc.stop(now + 0.1);
   }
@@ -216,7 +250,7 @@ class KintsugiAudioEngine {
 
     src.connect(hp);
     hp.connect(ng);
-    ng.connect(ctx.destination);
+    ng.connect(this.output!);
     src.start(now);
 
     const chord = isCore ? [293.66, 587.33, 880.0, 1174.66] : [1174.66, 1760.0];
@@ -228,7 +262,7 @@ class KintsugiAudioEngine {
       g.gain.setValueAtTime(isCore ? 0.065 : 0.035, now + idx * 0.014);
       g.gain.exponentialRampToValueAtTime(0.0001, now + (isCore ? 0.62 : 0.26));
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.output!);
       osc.start(now + idx * 0.014);
       osc.stop(now + (isCore ? 0.65 : 0.28));
     });
@@ -247,7 +281,7 @@ class KintsugiAudioEngine {
     subG.gain.setValueAtTime(0.18, now);
     subG.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
     sub.connect(subG);
-    subG.connect(ctx.destination);
+    subG.connect(this.output!);
     sub.start(now);
     sub.stop(now + 0.42);
 
@@ -261,7 +295,7 @@ class KintsugiAudioEngine {
       g.gain.setValueAtTime(0.055, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.output!);
       osc.start(t);
       osc.stop(t + 0.26);
     });
@@ -282,7 +316,7 @@ class KintsugiAudioEngine {
       g.gain.setValueAtTime(0.04, now + i * 0.02);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.output!);
       osc.start(now + i * 0.02);
       osc.stop(now + 0.22);
     });
@@ -301,7 +335,7 @@ class KintsugiAudioEngine {
       g.gain.setValueAtTime(0.07, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.output!);
       osc.start(t);
       osc.stop(t + 0.9);
     });
@@ -321,7 +355,7 @@ class KintsugiAudioEngine {
     bowlG.gain.setValueAtTime(0.16, now);
     bowlG.gain.exponentialRampToValueAtTime(0.0001, now + 2.6);
     bowl.connect(bowlG);
-    bowlG.connect(ctx.destination);
+    bowlG.connect(this.output!);
     bowl.start(now);
     bowl.stop(now + 2.7);
 
@@ -334,7 +368,7 @@ class KintsugiAudioEngine {
       g.gain.setValueAtTime(0.07, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.output!);
       osc.start(t);
       osc.stop(t + 1.15);
     });
@@ -353,7 +387,7 @@ class KintsugiAudioEngine {
       g.gain.setValueAtTime(0.08, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.output!);
       osc.start(t);
       osc.stop(t + 0.75);
     });

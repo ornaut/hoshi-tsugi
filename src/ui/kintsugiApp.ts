@@ -89,7 +89,7 @@ export class KintsugiApp {
     };
     const show = () => {
       this.engine.setPaused(false);
-      if (this.record.soundOn) sound.unduck();
+      sound.unduck();
     };
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) hide();
@@ -113,16 +113,15 @@ export class KintsugiApp {
   private mountShell(): void {
     this.root.innerHTML = `
       <div class="lacquer-frame" id="lacquer-frame">
-        <header class="top-margin prologue-dim" id="top-margin">
+        <header class="top-margin" id="top-margin">
           <div class="act-inscription">
-            <span class="act-kanji" id="hud-act-kanji" data-testid="hud-act">星継</span>
-            <span class="act-sub" id="hud-act-sub">星図</span>
-            <span class="awakening-dots" id="hud-awake-dots" title="次の星座まで"></span>
+            <span class="act-sub" id="hud-act-sub"></span>
+            <span class="act-kanji" id="hud-act-kanji" data-testid="hud-act"></span>
           </div>
 
           <div class="utility-glyphs">
-            <button class="glyph-btn" id="btn-sound" title="音の入切">${this.record.soundOn ? '音' : '静'}</button>
-            <button class="glyph-btn" id="btn-prologue" data-testid="btn-prologue" title="図へ戻る">図</button>
+            <button class="glyph-btn" id="btn-prologue" data-testid="btn-prologue" title="この図を保存して中断" hidden>中断</button>
+            <button class="glyph-btn" id="btn-sound" aria-label="ゲーム音" aria-pressed="${this.record.soundOn}">音 ${this.record.soundOn ? '入' : '切'}</button>
           </div>
         </header>
 
@@ -130,7 +129,7 @@ export class KintsugiApp {
 
         <div class="guardian-strip" id="guardian-strip">
           <div class="guardian-strip-row">
-            <span id="guardian-name">オリオン</span>
+            <span>核の耐久</span>
             <span id="guardian-sub" style="color:var(--cinnabar);font-size:11px;"></span>
           </div>
           <div class="guardian-hairline">
@@ -144,12 +143,14 @@ export class KintsugiApp {
         </main>
 
         <footer class="bottom-margin">
+          <div class="turn-info"><span id="hud-chain" class="resonance-note"></span>
           <div class="slash-seal" id="hud-slash-seal" data-testid="hud-slash">
             <span class="slash-pips" id="hud-slash-pips"></span>
             <span id="hud-guidance"></span>
           </div>
+          </div>
           <div class="bottom-right-group">
-            <span class="resonance-note" id="hud-chain"></span>
+            <span class="breach-note" id="hud-danger" role="status"></span>
             <button class="ff-btn" id="btn-ff" data-testid="btn-ff" type="button" title="時を急ぐ">
               <span class="ff-chevrons" aria-hidden="true"><i></i><i></i></span>
               <span class="ff-cap">流</span>
@@ -169,7 +170,10 @@ export class KintsugiApp {
       if (this.record.soundOn) sound.playPorcelainChime(4, false);
       saveRecord(this.record);
       const btn = this.frame.querySelector('#btn-sound');
-      if (btn) btn.textContent = this.record.soundOn ? '音' : '静';
+      if (btn) {
+        btn.textContent = this.record.soundOn ? '音 入' : '音 切';
+        btn.setAttribute('aria-pressed', String(this.record.soundOn));
+      }
     });
 
     this.frame.querySelector('#btn-prologue')?.addEventListener('click', () => {
@@ -490,33 +494,23 @@ export class KintsugiApp {
   }
 
   private syncHud(hud: KintsugiHudState): void {
-    const topMargin = this.frame.querySelector('#top-margin');
     const atShop = hud.phase === 'PROLOGUE' || !this.playing;
-    topMargin?.classList.toggle('prologue-dim', atShop);
+    const active = !atShop && ['AIMING', 'FLIGHT', 'TRANSITION'].includes(hud.phase);
     const pause = this.frame.querySelector<HTMLButtonElement>('#btn-prologue');
     if (pause) {
-      pause.hidden = atShop;
-      pause.textContent = '中断';
-      pause.title = 'この図を保存して中断';
+      pause.hidden = !active;
     }
 
     const actKanji = this.frame.querySelector('#hud-act-kanji');
     const actSub = this.frame.querySelector('#hud-act-sub');
-    const awakeDots = this.frame.querySelector('#hud-awake-dots') as HTMLElement | null;
     if (actKanji) actKanji.textContent = atShop ? '星継' : hud.stageTitle;
     if (actSub) actSub.textContent = atShop ? '星図' : hud.stageLabel;
 
-    if (awakeDots) {
-      if (atShop || hud.guardianTitle) {
-        awakeDots.style.display = 'none';
-      } else {
-        awakeDots.style.display = 'inline-flex';
-        let dHtml = '';
-        for (let i = 0; i < hud.sealsNeeded; i++) {
-          dHtml += `<span class="awake-dot ${i < hud.awakeningSeals ? 'filled' : ''}"></span>`;
-        }
-        awakeDots.innerHTML = dHtml;
-      }
+    const danger = this.frame.querySelector<HTMLElement>('#hud-danger');
+    const turns = active ? hud.dangerTurns : null;
+    if (danger && danger.dataset.turns !== String(turns)) {
+      danger.dataset.turns = String(turns);
+      danger.textContent = turns === null ? '' : `到達まで ${turns}手`;
     }
 
     const crestStrip = this.frame.querySelector('#ability-crest-strip') as HTMLElement | null;
@@ -539,23 +533,13 @@ export class KintsugiApp {
     }
 
     const gStrip = this.frame.querySelector('#guardian-strip') as HTMLElement | null;
-    const gName = this.frame.querySelector('#guardian-name');
     const gSub = this.frame.querySelector('#guardian-sub') as HTMLElement | null;
     const gFill = this.frame.querySelector('#guardian-fill') as HTMLElement | null;
-    if (gStrip && gName && gFill) {
+    if (gStrip && gFill) {
       const wasVisible = gStrip.style.display === 'block';
       if (hud.guardianTitle && !atShop) {
         gStrip.style.display = 'block';
-        gName.textContent = hud.guardianTitle;
-        if (gSub) {
-          const turns = hud.guardianTurnsLeft;
-          if (turns !== null) {
-            gSub.textContent = `${hud.guardianSubtitle} · あと${turns}手`;
-            gSub.style.color = turns <= 2 ? '#ff8a7a' : 'var(--lamp)';
-          } else if (hud.guardianSubtitle) {
-            gSub.textContent = hud.guardianSubtitle;
-          }
-        }
+        if (gSub) gSub.textContent = hud.guardianSubtitle;
         gFill.style.width = `${Math.round(hud.guardianRatio * 100)}%`;
       } else {
         gStrip.style.display = 'none';
@@ -612,7 +596,8 @@ export class KintsugiApp {
       ffBtn.style.display = hud.phase === 'FLIGHT' ? 'inline-flex' : 'none';
       ffBtn.classList.toggle('active', hud.fastForward);
       const cap = ffBtn.querySelector('.ff-cap');
-      if (cap) cap.textContent = hud.fastForward ? '迅' : '流';
+      ffBtn.setAttribute('aria-pressed', String(hud.fastForward));
+      if (cap) cap.textContent = '早送り';
     }
 
     if (chainEl) {
@@ -620,10 +605,10 @@ export class KintsugiApp {
         const next = magnitudeMilestones(hud.basePearlCount).find(n => n > hud.chainCount);
         chainEl.textContent = next
           ? `${magnitudeOf(next, hud.basePearlCount).jp}まであと${next - hud.chainCount}`
-          : '';
+          : '最高等級に到達';
       } else if (hud.phase === 'AIMING' || hud.phase === 'TRANSITION') {
         chainEl.textContent =
-          hud.pearlDamage > 1 ? `×${hud.basePearlCount}　${formatCombatValue(hud.pearlDamage)}` : `×${hud.basePearlCount}`;
+          `珠 ${hud.basePearlCount}　基礎ダメージ ${formatCombatValue(hud.pearlDamage)}`;
       } else {
         chainEl.textContent = '';
       }
@@ -665,7 +650,6 @@ export class KintsugiApp {
       <div class="prologue-veil" data-testid="prologue-veil">
         <div class="home-main">
           ${returned ? '<div class="epilogue-stamp gold home-atlas-seal">全天還</div>' : ''}
-          <button class="map-sound" id="home-sound" aria-label="音の切り替え">音 ${this.record.soundOn ? '入' : '切'}</button>
           <div class="atlas-title">星継</div>
           <div class="atlas-rule"></div>
           <div class="atlas-blurb">${returned ? '八十八の図は、還った。' : '落ちた星を金で縫い、<br>図に還す。'}</div>
@@ -683,10 +667,6 @@ export class KintsugiApp {
       </div>
     `);
 
-    this.frame.querySelector('#home-sound')?.addEventListener('click', event => {
-      this.frame.querySelector<HTMLButtonElement>('#btn-sound')!.click();
-      (event.currentTarget as HTMLElement).textContent = '音 ' + (this.record.soundOn ? '入' : '切');
-    });
     this.frame.querySelector('#btn-open-curtain')?.addEventListener('click', () => {
       this.requestNewNight(1);
     });

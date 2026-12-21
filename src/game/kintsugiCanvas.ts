@@ -227,7 +227,7 @@ export interface KintsugiHudState {
   guardianTitle: string | null;
   guardianSubtitle: string | null;
   guardianRatio: number;
-  guardianTurnsLeft: number | null;
+  dangerTurns: number | null;
   acquiredBadges: ActiveAbilityBadge[];
 }
 
@@ -2123,13 +2123,6 @@ export class KintsugiCanvasEngine {
       this.emitHud();
       this.cb.onVesselBroken(this.stage, this.longestChainInRun);
       return;
-    } else if (this.guardian) {
-      const turnsLeft = this.getGuardianTurnsUntilBreach();
-      if (turnsLeft === 2) {
-        this.spawnWhisper(this.guardian.x, this.guardian.targetY + 72, '敷居まで あと2手', this.skin.gold, 13);
-      } else if (turnsLeft === 1) {
-        this.spawnWhisper(this.guardian.x, this.guardian.targetY + 72, 'いま、敷居の前', '#FF7A6E', 14);
-      }
     }
 
     if (this.breakableCount() === 0 && !this.guardian) {
@@ -2383,7 +2376,26 @@ export class KintsugiCanvasEngine {
     return Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
   }
 
+  private dangerTurns: number | null = null;
+
+  private updateBreachWarning(): void {
+    let turns = this.getGuardianTurnsUntilBreach() ?? Infinity;
+    const step = isBossStage(this.stage) ? BOSS_DESCENT_Y : TURN_DESCENT_Y;
+    for (const star of this.vessels) {
+      if (star.anchored) continue;
+      const distance = SEAL_LINE_Y - star.targetY - star.radius;
+      turns = Math.min(turns, Math.max(1, Math.ceil(distance / step)));
+    }
+    const playing = this.phase === 'AIMING' || this.phase === 'FLIGHT';
+    const warning = playing && turns <= 3 ? turns : null;
+    if (warning !== null && (this.dangerTurns === null || warning < this.dangerTurns)) {
+      sound.playBreachWarning(warning);
+    }
+    this.dangerTurns = warning;
+  }
+
   private emitHud(): void {
+    this.updateBreachWarning();
     const badges: ActiveAbilityBadge[] = [];
     for (const def of ABILITIES) {
       const r = this.ranks[def.id] ?? 0;
@@ -2412,7 +2424,7 @@ export class KintsugiCanvasEngine {
       guardianTitle: this.guardian ? this.guardian.title : null,
       guardianSubtitle: this.guardian ? (this.guardian.linkedStars.size ? `核の守り ${this.guardian.linkedStars.size}本` : '核が露出') : null,
       guardianRatio: this.guardian ? Math.max(0, Number(this.guardian.hp) / Number(this.guardian.maxHp)) : 0,
-      guardianTurnsLeft: this.getGuardianTurnsUntilBreach(),
+      dangerTurns: this.dangerTurns,
       acquiredBadges: badges,
     });
   }
@@ -2483,43 +2495,28 @@ export class KintsugiCanvasEngine {
       return;
     }
 
-    // Shop threshold (`敷居`) — solid plank, not a HUD hairline
-    {
-      const bossTurns = this.getGuardianTurnsUntilBreach();
-      const isUrgent = bossTurns !== null && bossTurns <= 2;
-      const pulse = isUrgent ? 0.72 + 0.28 * Math.sin(this.timeSec * 6.5) : 0.42;
-      ctx.save();
-      if (false) {
-        ctx.strokeStyle = isUrgent ? `rgba(180, 60, 50, ${pulse.toFixed(2)})` : this.skin.goldSoft;
-        ctx.lineWidth = isUrgent ? 1.2 : 0.7;
-        ctx.beginPath();
-        ctx.moveTo(24, SEAL_LINE_Y);
-        ctx.lineTo(TABLET_W - 24, SEAL_LINE_Y);
-        ctx.stroke();
-      } else if (false) {
-        ctx.strokeStyle = isUrgent ? `rgba(255, 90, 60, ${pulse.toFixed(2)})` : 'rgba(232, 164, 40, 0.55)';
-        ctx.shadowColor = this.skin.gold;
-        ctx.shadowBlur = isUrgent ? 10 : 4;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(18, SEAL_LINE_Y);
-        ctx.lineTo(TABLET_W - 18, SEAL_LINE_Y);
-        ctx.stroke();
-      } else {
-        ctx.strokeStyle = isUrgent ? `rgba(122, 36, 28, ${pulse.toFixed(2)})` : 'rgba(44, 36, 22, 0.45)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(22, SEAL_LINE_Y);
-        ctx.lineTo(TABLET_W - 22, SEAL_LINE_Y);
-        ctx.stroke();
-        ctx.setLineDash([2, 6]);
-        ctx.beginPath();
-        ctx.moveTo(22, SEAL_LINE_Y + 3);
-        ctx.lineTo(TABLET_W - 22, SEAL_LINE_Y + 3);
-        ctx.stroke();
+    // The seal marks the same contact height used when a volley settles.
+    ctx.save();
+    const turns = this.dangerTurns;
+    ctx.strokeStyle = turns === 1 ? '#8a261c' : turns === 2 ? '#96431f' : turns === 3 ? '#825a23' : 'rgba(44,36,22,.45)';
+    ctx.lineWidth = turns === null ? 1 : 3.5 - turns * 0.65;
+    ctx.beginPath();
+    ctx.moveTo(22, SEAL_LINE_Y);
+    ctx.lineTo(TABLET_W - 22, SEAL_LINE_Y);
+    ctx.stroke();
+    if (turns !== null) {
+      // Paired notches grow inward with urgency without flashing or masking the stars.
+      for (let i = 0; i < 4 - turns; i++) {
+        for (const x of [25 + i * 9, TABLET_W - 25 - i * 9]) {
+          ctx.beginPath();
+          ctx.moveTo(x - 3, SEAL_LINE_Y + 4);
+          ctx.lineTo(x, SEAL_LINE_Y);
+          ctx.lineTo(x + 3, SEAL_LINE_Y + 4);
+          ctx.stroke();
+        }
       }
-      ctx.restore();
     }
+    ctx.restore();
 
     // Bottom Horizon `天球の弦` (`sky_string`)
     if (this.stringBouncesLeft > 0) {
