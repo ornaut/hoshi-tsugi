@@ -197,6 +197,7 @@ export class KintsugiApp {
         this.record.firstPearls[stage] ??= owned;
         return undefined;
       },
+      alreadyRewarded: stage => !!this.record.rewarded[stage],
       claimedOrbs: stage => this.record.orbClaims[stage] ?? 0,
       onOrbClaim: (stage, slot) => { this.record.orbClaims[stage] = (this.record.orbClaims[stage] ?? 0) | slot; },
       onStateChange: (hud) => this.syncHud(hud),
@@ -306,6 +307,8 @@ export class KintsugiApp {
       this.record.peakClearPearls = 0;
       this.record.peakOrbPearls = 0;
       this.record.orbClaims = {};
+      this.record.rewarded = {};
+      this.record.firstPearls = {};
       this.record.ranks = emptyRanks();
     }
     this.record.runsPlayed += 1;
@@ -320,7 +323,7 @@ export class KintsugiApp {
   private requestNewNight(stage: number, carriedRanks?: RunSnapshot['ranks']): void {
     const replay = !!carriedRanks && stage <= this.record.highestCleared;
     const cap = replayPearlCap(stage, this.record.firstPearls[stage]);
-    const available = Math.min(cap, ownedPearls(this.record.peakClearPearls, this.record.peakOrbPearls, carriedRanks?.pearl_surge ?? 0));
+    const available = Math.min(cap, ownedPearls(this.record.peakClearPearls, this.record.peakOrbPearls, carriedRanks?.pearl_surge ?? 0, stage));
     if (!this.run && !replay) {
       this.startNewNight(stage, carriedRanks);
       return;
@@ -335,7 +338,7 @@ export class KintsugiApp {
             <label for="replay-pearls">一投の弾数 <output id="pearl-count">${available}</output> 個</label>
             <input id="replay-pearls" type="range" min="1" max="${available}" value="${available}">
             <small>この図の上限 ${cap}個 · 基礎ダメージ ${formatCombatValue(stagePearlDamage(stage))}</small>
-            <small>クリア済みの図では弾・能力の追加はありません。</small>
+            <small>${this.record.rewarded[stage] ? 'この周回の報酬は獲得済みです。' : 'この周回の初クリア報酬を獲得できます。'}</small>
           </div>` : ''}
 
         </div>
@@ -372,6 +375,7 @@ export class KintsugiApp {
 
   private handleStageCleared(info: StageClearInfo): void {
     this.shared.note(info.stage, info);
+    this.record.rewarded[info.stage] = true;
     const result = noteClear(this.record, info);
     saveRecord(this.record);
     if (isCampaignFinale(info.stage)) sound.playAtlasReturn();
@@ -886,21 +890,18 @@ export class KintsugiApp {
   private renderClearToast(info: StageClearInfo, result: ReturnType<typeof noteClear>): void {
     const host = this.frame.querySelector('#ceremony-host') as HTMLElement;
     const { entry, previousBest } = result;
-    const bestLine = result.total === 1 ? 'この図の初記録'
-      : info.maxCombo > previousBest ? `自己ベスト更新　+${info.maxCombo - previousBest}`
-      : `この図の自己ベスト　${previousBest}コンボ`;
+    const improved = result.total > 1 && info.maxCombo > previousBest;
     host.innerHTML = `
       <div class="clear-toast" data-testid="clear-toast">
         <section class="clear-card atlas-clear" aria-label="ラウンド結果">
-          <div class="clear-kicker">${this.cap(info.stage)}　全消し</div>
+          <div class="clear-kicker">${this.cap(info.stage)}</div>
           <div class="clear-title">${info.title}</div>
           <div class="round-grade">ラウンド最高等級<strong>${entry.grade.jp}</strong></div>
           <table class="result-stats"><tbody>
             <tr><th>最高等級の一投</th><td>${entry.peakPearls}珠 · ${entry.peakChain}コンボ</td></tr>
-            <tr><th>最大コンボ</th><td>${entry.maxCombo}</td></tr>
-            <tr><th>自己記録</th><td>${bestLine}</td></tr>
+            <tr><th>最大コンボ</th><td>${improved ? '<small class="best-note">自己ベスト更新</small>' : ''}${entry.maxCombo}</td></tr>
             ${result.newNight ? '<tr><th>図譜</th><td>初収録</td></tr>' : ''}
-            ${!isCampaignFinale(info.stage) ? `<tr><th>次の基礎ダメージ</th><td>${formatCombatValue(info.nextPearlDamage)}</td></tr>` : ''}
+            ${!isCampaignFinale(info.stage) ? `<tr><th>次の基礎ダメージ</th><td class="damage-change">${formatCombatValue(info.pearlDamage)} → ${formatCombatValue(info.nextPearlDamage)}</td></tr>` : ''}
           </tbody></table>
           <details id="round-ranking"><summary>この図の全体ランキングを見る</summary><div class="stage-ranks"></div></details>
           <button class="prologue-trigger-btn" data-testid="result-next">${isCampaignFinale(info.stage) ? '還った星図を見る' : '次の図へ'}</button>

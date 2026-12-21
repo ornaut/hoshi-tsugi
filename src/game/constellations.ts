@@ -127,7 +127,7 @@ export interface MagnitudeGrade {
   mag: number;
 }
 
-const MAGNITUDE_RATIOS = [1.5, 2, 3, 4, 6, 10, 15];
+const MAGNITUDE_RATIOS = [1.5, 2, 3, 5, 8, 12, 20];
 
 export function magnitudeMilestones(pearlCount: number): number[] {
   return MAGNITUDE_RATIOS.map(ratio => Math.ceil(Math.max(1, pearlCount) * ratio));

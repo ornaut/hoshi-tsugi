@@ -248,13 +248,26 @@ export function isAwakeningStage(stage: number): boolean {
   return stage === 3 || isMidBossStage(stage) || isGrandBossStage(stage);
 }
 
-export function replayPearlCap(stage: number, firstPearls?: number): number {
-  const baseline = firstPearls ?? (6 + Math.max(0, 2 * (stage - 1) - 1) + constellationClearsBefore(stage));
-  return baseline + Math.max(2, Math.ceil(baseline * 0.1));
+// The chart supplies a volley for this stage only. These pearls cannot be farmed.
+function chartPearls(stage: number): number {
+  return 6 + Math.min(60, 2 * (stage - 1));
 }
 
-export function ownedPearls(clear: number, orbs: number, surge: number): number {
-  return 6 + clear + orbs + ([0, 2, 4, 7, 10, 14][surge] ?? 0);
+export function hasPearlPickup(stage: number): boolean {
+  return stage % 3 === 1;
+}
+
+export function regularVolley(stage: number): number {
+  return chartPearls(stage) + constellationClearsBefore(stage) + Math.ceil((stage - 1) / 3);
+}
+
+export function replayPearlCap(stage: number, firstPearls?: number): number {
+  const baseline = firstPearls ?? regularVolley(stage);
+  return Math.min(regularVolley(stage) + 14, baseline + Math.max(2, Math.ceil(baseline * 0.1)));
+}
+
+export function ownedPearls(clear: number, orbs: number, surge: number, stage: number): number {
+  return Math.min(regularVolley(stage) + 14, chartPearls(stage) + clear + orbs + ([0, 2, 4, 7, 10, 14][surge] ?? 0));
 }
 
 export function constellationClearsBefore(stage: number): number {
@@ -273,7 +286,15 @@ export function stagePearlDamage(stage: number): bigint {
 }
 
 export function stageBaseHp(stage: number): bigint {
-  return 9n * stagePearlDamage(stage);
+  const early = Math.min(1, stage / 40);
+  const middle = Math.min(1, Math.max(0, stage - 40) / 60);
+  const late = Math.max(0, stage - 100) / (CAMPAIGN_LENGTH - 100);
+  // Boss armor and the core already multiply the hit budget of a normal board.
+  const extraPressure = isGrandBossStage(stage)
+    ? 1.9 * Math.max(0, stage - 40) / (CAMPAIGN_LENGTH - 40)
+    : 2.4 * middle + 2.8 * late;
+  const pressure = 0.52 + 2.65 * early + extraPressure;
+  return BigInt(Math.max(6, Math.round(regularVolley(stage) * pressure))) * stagePearlDamage(stage);
 }
 
 // All durability and ability coefficients are specified to four decimal places or fewer.
@@ -374,7 +395,7 @@ export interface RankedClear extends RoundScore {
 }
 
 function compareClears(a: RankedClear, b: RankedClear): number {
-  return a.grade.mag - b.grade.mag || b.peakChain * a.peakPearls - a.peakChain * b.peakPearls;
+  return b.peakChain * a.peakPearls - a.peakChain * b.peakPearls;
 }
 
 export function rankClears(entries: RankedClear[]) {
@@ -387,6 +408,7 @@ export function rankClears(entries: RankedClear[]) {
 }
 
 export interface KintsugiRecord {
+  rewarded: Record<number, boolean>;
   firstPearls: Record<number, number>;
   orbClaims: Record<number, number>;
   ranks?: RunSnapshot['ranks'];
@@ -407,6 +429,7 @@ export interface KintsugiRecord {
 }
 
 export interface RunSnapshot {
+  awaitingAbility?: boolean;
   replayPearls?: number;
   roundScore?: RoundScore;
   stage: number;
@@ -448,7 +471,7 @@ export function emptyRanks(): Record<AbilityId, number> {
 
 export function emptyRecord(): KintsugiRecord {
   return {
-    firstPearls: {}, orbClaims: {},
+    rewarded: {}, firstPearls: {}, orbClaims: {},
     highestStage: 1,
     highestCleared: 0,
     longestResonance: 0,
@@ -470,11 +493,18 @@ export function loadRecord(): KintsugiRecord {
     const raw = readGameSave(RECORD_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const highestCleared = parsed.highestCleared ?? Math.max(0, (parsed.highestStage ?? 1) - 1);
+      // Older saves tracked a single campaign, with every cleared stage already paid.
+      const rewarded: Record<number, boolean> = parsed.rewarded ?? {};
+      if (!parsed.rewarded) {
+        for (let stage = 1; stage <= Math.min(CAMPAIGN_LENGTH, highestCleared); stage++) rewarded[stage] = true;
+      }
       return {
+        rewarded,
         firstPearls: parsed.firstPearls ?? {}, orbClaims: parsed.orbClaims ?? {}, ranks: parsed.ranks,
         shared: parsed.shared,
         highestStage: parsed.highestStage ?? 1,
-        highestCleared: parsed.highestCleared ?? Math.max(0, (parsed.highestStage ?? 1) - 1),
+        highestCleared,
         longestResonance: parsed.longestResonance ?? 0,
         soundOn: parsed.soundOn ?? true,
         totalClears: parsed.totalClears ?? 0,
@@ -535,6 +565,7 @@ export function loadRun(): RunSnapshot | null {
     const parsed = JSON.parse(raw);
     if (!parsed?.stage) return null;
     return {
+      awaitingAbility: parsed.awaitingAbility === true,
       replayPearls: parsed.replayPearls,
       stage: parsed.stage,
       roundScore: parsed.roundScore,

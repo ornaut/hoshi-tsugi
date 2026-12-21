@@ -1,8 +1,8 @@
 /**
- * Headless volley-count for stages 1–20. Aims at the lowest star and fast-forwards.
+ * Replays seeded aim sequences through the production physics, without rendering frames.
  */
 import { createCanvas, type Canvas } from '@napi-rs/canvas';
-import { getStageBlueprint, stageBaseHp, stagePearlDamage } from '../src/game/kintsugiData.ts';
+import { ABILITIES, CAMPAIGN_LENGTH, constellationClearsBefore, emptyRanks, isAwakeningStage, type AbilityId } from '../src/game/kintsugiData.ts';
 
 const TABLET_W = 390;
 const TABLET_H = 660;
@@ -62,96 +62,89 @@ function stubDom(main: Canvas): void {
   g.performance = { now: () => 0 };
 }
 
-function drainRaf(now: number): void {
-  const batch = rafQueue.splice(0, rafQueue.length);
-  for (const cb of batch) cb(now);
-}
-
-type Eng = {
+type Engine = {
   phase: string;
   integrity: number;
   cradleX: number;
   aimAngle: number;
   fastForward: boolean;
-  vessels: Array<{ x: number; y: number; hp: bigint; indestructible?: boolean }>;
-  guardian: { hp: bigint } | null;
-  beginRun: (n: number, fire: boolean) => void;
-  releaseGoldenPearls: () => void;
-  getBasePearlCount: () => number;
-  getCurrentPearlDamage: () => bigint;
+  vessels: {x: number; y: number; hp: bigint; targetY: number; indestructible?: boolean}[];
+  roundScore: { peakChain: number; peakPearls: number };
+  guardian: {x: number; y: number; hp: bigint} | null;
+  beginRun(stage: number, fire: boolean, inventory: {clear: number; orbs: number}, ranks: ReturnType<typeof emptyRanks>): void;
+  releaseGoldenPearls(): void;
+  update(dt: number): void;
+  getBasePearlCount(): number;
+  replayCap?: number;
 };
 
-function aimAt(e: Eng, volley: number): void {
-  const vs = e.vessels.filter((v) => !v.indestructible && v.hp > 0);
-  if (vs.length === 0 && !e.guardian) {
-    e.aimAngle = -Math.PI / 2 + (volley % 2 === 0 ? 0.22 : -0.22);
-    return;
+function campaignRanks(stage: number) {
+  const ranks = emptyRanks();
+  const priority: AbilityId[] = ['gold_lightning', 'pearl_surge', 'chain_burst', 'piercing_gold', 'sky_string', 'twin_ring', 'bounce_split'];
+  for (let i = 1; i < stage; i++) {
+    if (!isAwakeningStage(i)) continue;
+    const id = priority.find(k => {
+      const ability = ABILITIES.find(a => a.id === k)!;
+      return ranks[k] < ability.maxRank && ability.minStageToAppear <= i;
+    });
+    if (id) ranks[id]++;
   }
-  const t = vs.length
-    ? vs.reduce((a, b) => (a.hp >= b.hp ? a : b))
-    : { x: e.cradleX, y: 180 };
-  const wall = volley % 3 === 0 ? 0.32 : volley % 3 === 1 ? -0.28 : 0.12;
-  let ang = Math.atan2(t.y - CRADLE_Y, t.x - e.cradleX) + wall * 0.15;
-  ang = Math.max(-Math.PI + 0.18, Math.min(-0.18, ang));
-  e.aimAngle = ang;
+  return ranks;
 }
 
-async function main(): Promise<void> {
+function seedTrial(stage: number, trial: number) {
+  let seed = stage * 101 + trial;
+  Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+
+function attempt(engine: Engine, stage: number, trial: number, limit?: number) {
+  engine.beginRun(stage, false, {clear: constellationClearsBefore(stage), orbs: Math.ceil((stage - 1) / 3)}, campaignRanks(stage));
+  engine.replayCap = limit;
+  const pearls = engine.getBasePearlCount();
+  let volleys = 0;
+  for (let step = 0; step < 16000; step++) {
+    if (engine.phase === 'CLEARED' || engine.phase === 'SHATTERED') break;
+    if (engine.phase === 'AIMING') {
+      const stars = engine.vessels.filter(v => !v.indestructible).sort((a,b) => b.targetY - a.targetY);
+      const target = engine.guardian && (!stars.length || volleys % 3 === 1) ? engine.guardian : stars[0];
+      if (!target) throw Error('empty board');
+      const offset = trial === 0 ? 0 : (Math.random() - 0.5) * (trial % 3 + 1) * 14;
+      const angle = Math.atan2(target.y - CRADLE_Y, target.x + offset - engine.cradleX);
+      engine.aimAngle = Math.max(-Math.PI + 0.18, Math.min(-0.18, angle));
+      engine.releaseGoldenPearls();
+      engine.fastForward = true;
+      volleys++;
+    }
+    engine.update(1 / 30);
+  }
+  return {clear: engine.phase === 'CLEARED', pearls, volleys, lives: engine.integrity, ratio: (engine.roundScore.peakChain / engine.roundScore.peakPearls).toFixed(2)};
+}
+
+async function main() {
   const canvas = createCanvas(TABLET_W, TABLET_H);
   stubDom(canvas);
   const { KintsugiCanvasEngine } = await import('../src/game/kintsugiCanvas.ts');
-  const engine = new KintsugiCanvasEngine(canvas as unknown as HTMLCanvasElement, {
-    onStateChange: () => {},
-    onAwakeningReady: () => {},
-    onVesselBroken: () => {},
-    onPrologueDismissed: () => {},
-    onStageCleared: () => {},
-    onRunPersist: () => {},
-  }) as unknown as Eng;
-
-  (engine as unknown as { canvas: { style: Record<string, string> } }).canvas.style = {
-    width: `${TABLET_W}px`,
-    height: `${TABLET_H}px`,
-  };
-
-  let now = 0;
-  const dt = 40;
-  console.log('st  title           dmg hp  n  pearls volleys result');
-  for (let stage = 1; stage <= 20; stage++) {
-    const bp = getStageBlueprint(stage);
-    engine.beginRun(stage, false);
-    const n = engine.vessels.filter((v) => !v.indestructible).length;
-    const hp = stageBaseHp(stage);
-    const dmg = stagePearlDamage(stage);
-    const pearls = engine.getBasePearlCount();
-    let volleys = 0;
-    let result = 'timeout';
-    for (let step = 0; step < 8000 && volleys < 30; step++) {
-      now += dt;
-      drainRaf(now);
-      if (engine.phase === 'CLEARED') {
-        result = 'clear';
+  const args = process.argv.slice(2).map(Number);
+  const [first = 1, last = CAMPAIGN_LENGTH, limit, trials = 24] = args;
+  if (!(first >= 1 && last >= first && last <= CAMPAIGN_LENGTH)) throw Error('invalid stage range');
+  let failed = 0;
+  for (let stage = first; stage <= last; stage++) {
+    for (let trial = 0; trial < trials; trial++) {
+      seedTrial(stage, trial);
+      const engine = new KintsugiCanvasEngine(canvas as unknown as HTMLCanvasElement, {
+        onStateChange() {}, onAwakeningReady() {}, onVesselBroken() {}, onPrologueDismissed() {},
+        onStageCleared() {}, onRunPersist() {}, onAtlasComplete() {},
+      }) as unknown as Engine;
+      rafQueue.length = 0;
+      const result = attempt(engine, stage, trial, limit || undefined);
+      if (result.clear || trial + 1 === trials) {
+        console.log(stage, result.clear ? 'clear' : 'FAIL', 'pearls', result.pearls, 'volleys', result.volleys, 'lives', result.lives, 'trial', trial, 'peak ratio', result.ratio);
+        if (!result.clear) failed++;
         break;
-      }
-      if (engine.phase === 'SHATTERED') {
-        result = 'broke';
-        break;
-      }
-      if (engine.phase === 'AIMING' || engine.phase === 'TRANSITION') {
-        aimAt(engine, volleys);
-        engine.releaseGoldenPearls();
-        engine.fastForward = true;
-        volleys += 1;
       }
     }
-    const mark = result === 'clear' && volleys <= 2 ? ' TOO_EASY' : result !== 'clear' ? ' FAIL' : '';
-    console.log(
-      `${String(stage).padStart(2)}  ${bp.title.padEnd(12)} ${String(dmg).padStart(3)} ${String(hp).padStart(4)} ${String(n).padStart(2)}  ${String(pearls).padStart(3)}    ${String(volleys).padStart(3)}   ${result}${mark}`
-    );
   }
+  if (failed) process.exitCode = 1;
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main().catch(err => { console.error(err); process.exitCode = 1; });

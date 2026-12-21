@@ -1201,3 +1201,6 @@ a.home-link {
 .result-stats th, .result-stats td { padding: 9px 4px; border-bottom: 1px solid var(--line); }
 .result-stats th { text-align: left; font-weight: 400; }
 .result-stats td { text-align: right; font-variant-numeric: tabular-nums; }
+
+.result-stats .damage-change { white-space: nowrap; }
+.best-note { color: var(--lamp); margin-inline-end: .6em; }

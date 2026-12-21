@@ -21,6 +21,7 @@ import {
   scaleCombatValue,
   formatCombatValue,
   ownedPearls,
+  hasPearlPickup,
 } from './kintsugiData';
 import {
   atlasFigure,
@@ -35,8 +36,8 @@ export const TABLET_W = 390;
 export const TABLET_H = 660;
 const CRADLE_Y = 596;
 const SEAL_LINE_Y = 552;
-const TURN_DESCENT_Y = 28;
-const BOSS_DESCENT_Y = 34;
+const TURN_DESCENT_Y = 32;
+const BOSS_DESCENT_Y = 38;
 const MAX_PEARLS = 200;
 
 type VesselShape = 'OCTAGON' | 'DIAMOND' | 'HEXAGON' | 'DISC';
@@ -245,6 +246,7 @@ export interface KintsugiHudState {
 
 export interface KintsugiCallbacks {
   replayCap?: (stage: number, owned: number) => number | undefined;
+  alreadyRewarded?: (stage: number) => boolean;
   claimedOrbs?: (stage: number) => number;
   onOrbClaim?: (stage: number, slot: number) => void;
   onStateChange: (hud: KintsugiHudState) => void;
@@ -280,6 +282,7 @@ export class KintsugiCanvasEngine {
   private replayPearls?: number;
   private orbSlot = 0;
   private pendingAwakening = false;
+  private choosingAbility = false;
   private clearBurstTimer = 0;
 
   // Cradle & Thread State
@@ -312,6 +315,7 @@ export class KintsugiCanvasEngine {
   private chainPopScale = 1;
   public longestChainInRun = 0;
   private flightElapsed = 0;
+  private lastVolleyHit = 0;
 
   // Entities
   public vessels: PorcelainVessel[] = [];
@@ -484,6 +488,7 @@ export class KintsugiCanvasEngine {
     this.collectedOrbPearls = 0;
     this.stageClearBonusPearls = 0;
     this.pendingAwakening = false;
+    this.choosingAbility = false;
     this.fastForward = false;
     this.cradleX = TABLET_W * 0.5;
     this.aimAngle = -Math.PI * 0.5;
@@ -519,6 +524,7 @@ export class KintsugiCanvasEngine {
     this.collectedOrbPearls = pearlFloor?.orbs ?? 0;
     this.replayPearls = replayPearls;
     this.pendingAwakening = false;
+    this.choosingAbility = false;
     this.fastForward = false;
     this.ranks = { ...emptyRanks(), ...carriedRanks };
     this.cradleX = TABLET_W * 0.5;
@@ -541,7 +547,16 @@ export class KintsugiCanvasEngine {
     this.longestChainInRun = snap.longestChainInRun;
     this.cradleX = snap.cradleX;
     this.pendingAwakening = false;
+    this.choosingAbility = false;
     this.fastForward = false;
+    if (snap.awaitingAbility) {
+      this.currentBlueprint = getStageBlueprint(this.stage);
+      this.phase = 'INTERLUDE';
+      this.choosingAbility = true;
+      this.cb.onPrologueDismissed();
+      this.cb.onAwakeningReady(this.stage, this.longestChainInRun);
+      return;
+    }
     this.setupStage(this.stage, snap.roundScore);
     this.cb.onPrologueDismissed();
   }
@@ -550,6 +565,7 @@ export class KintsugiCanvasEngine {
     return {
       stage: this.stage,
       replayPearls: this.replayPearls,
+      awaitingAbility: this.pendingAwakening || this.choosingAbility,
       roundScore: this.phase === 'CLEARED' || this.phase === 'INTERLUDE' ? undefined : { ...this.roundScore },
       integrity: this.integrity,
       maxIntegrity: this.maxIntegrity,
@@ -578,6 +594,7 @@ export class KintsugiCanvasEngine {
   }
 
   public proceedAfterAwakening(): void {
+    this.choosingAbility = false;
     this.replayPearls = undefined;
     this.stage += 1;
     if (isBossStage(this.stage - 1) && this.integrity < this.maxIntegrity) {
@@ -591,7 +608,7 @@ export class KintsugiCanvasEngine {
    * +1 per Golden Orb collected on board, and +2..+14 gradually via `連珠の契`!
    */
   public getBasePearlCount(): number {
-    const owned = ownedPearls(this.stageClearBonusPearls, this.collectedOrbPearls, this.ranks.pearl_surge);
+    const owned = ownedPearls(this.stageClearBonusPearls, this.collectedOrbPearls, this.ranks.pearl_surge, this.stage);
     if (this.replayCap === undefined) return owned;
     return Math.max(1, Math.min(owned, this.replayCap, this.replayPearls ?? Infinity));
   }
@@ -622,7 +639,7 @@ export class KintsugiCanvasEngine {
   // ============================================================================
 
   public setupStage(stageNum: number, score?: RoundScore): void {
-    this.replayCap = this.cb.replayCap?.(stageNum, ownedPearls(this.stageClearBonusPearls, this.collectedOrbPearls, this.ranks.pearl_surge));
+    this.replayCap = this.cb.replayCap?.(stageNum, ownedPearls(this.stageClearBonusPearls, this.collectedOrbPearls, this.ranks.pearl_surge, stageNum));
     this.orbSlot = 0;
     this.roundScore = score ? { ...score } : { peakChain: 0, peakPearls: this.getBasePearlCount(), maxCombo: 0 };
     const bp = getStageBlueprint(stageNum);
@@ -967,7 +984,7 @@ export class KintsugiCanvasEngine {
 
   private addOrb(x: number, targetY: number, bonus: number): void {
     const slot = 1 << this.orbSlot++;
-    if (this.replayCap !== undefined || ((this.cb.claimedOrbs?.(this.stage) ?? 0) & slot)) return;
+    if (slot !== 1 || !hasPearlPickup(this.stage) || this.cb.alreadyRewarded?.(this.stage) || ((this.cb.claimedOrbs?.(this.stage) ?? 0) & slot)) return;
     this.orbs.push({
       slot,
       id: this.nextId++,
@@ -1025,6 +1042,8 @@ export class KintsugiCanvasEngine {
     pr: number,
     v: PorcelainVessel
   ): { nx: number; ny: number; qx: number; qy: number; depth: number } | null {
+    const reach = v.radius * 1.5 + pr;
+    if (Math.abs(px - v.x) > reach || Math.abs(py - v.y) > reach) return null;
     if (v.shape === 'DISC') {
       const dx = px - v.x;
       const dy = py - v.y;
@@ -1218,6 +1237,7 @@ export class KintsugiCanvasEngine {
     this.lastHit = null;
     this.comboFlash = 0;
     this.flightElapsed = 0;
+    this.lastVolleyHit = 0;
     this.killsSinceRecharge = 0;
     this.nextCradleX = null;
     // Rank 1 `kintsugi_slash`: 1 charge for the entire stage; Rank 2+: refreshes every turn!
@@ -1533,11 +1553,9 @@ export class KintsugiCanvasEngine {
         Math.min(0.042, 0.72 / Math.max(6, this.launchTotalThisVolley))
       );
       this.launchTimer -= dt;
-      while (this.launchTimer <= 0 && this.launchQueue > 0) {
+      while (this.launchTimer <= 0 && this.launchQueue > 0 && this.pearls.length < MAX_PEARLS) {
         this.launchTimer += interval;
-        if (this.pearls.length < MAX_PEARLS) {
-          this.spawnSinglePearlFromCradle();
-        }
+        this.spawnSinglePearlFromCradle();
         this.launchQueue -= 1;
       }
     }
@@ -1567,6 +1585,8 @@ export class KintsugiCanvasEngine {
       return;
     }
 
+    // A pearl can orbit between sealed stones indefinitely. Recall the stranded tail.
+    if (!this.launchQueue && this.flightElapsed - this.lastVolleyHit > 18) this.pearls = [];
     if (this.pearls.length === 0 && this.launchQueue === 0) {
       this.onVolleySettled();
     }
@@ -2068,6 +2088,7 @@ export class KintsugiCanvasEngine {
   }
 
   private incrementChain(x?: number, y?: number): void {
+    this.lastVolleyHit = this.flightElapsed;
     this.chainCount += 1;
     const pearls = this.launchTotalThisVolley;
     this.roundScore.maxCombo = Math.max(this.roundScore.maxCombo, this.chainCount);
@@ -2189,7 +2210,7 @@ export class KintsugiCanvasEngine {
       if (v.targetY + v.radius * 0.5 >= SEAL_LINE_Y) {
         breached = true;
         this.burstPorcelainShards(v.x, v.y, 9, true);
-        this.vessels.splice(i, 1);
+        v.targetY -= 4 * TURN_DESCENT_Y;
       }
     }
 
@@ -2270,14 +2291,14 @@ export class KintsugiCanvasEngine {
 
   private concludeStageCleared(): void {
     this.fastForward = false;
-    if (this.replayCap === undefined && isConstellationStage(this.stage)) {
+    if (!this.cb.alreadyRewarded?.(this.stage) && isConstellationStage(this.stage)) {
       this.stageClearBonusPearls += 1;
     }
     sound.playActComplete();
 
     const bossJustCleared = isBossStage(this.stage);
     const finale = isCampaignFinale(this.stage);
-    this.pendingAwakening = !finale && this.replayCap === undefined && isAwakeningStage(this.stage);
+    this.pendingAwakening = !finale && !this.cb.alreadyRewarded?.(this.stage) && isAwakeningStage(this.stage);
     this.awakeningSeals = this.pendingAwakening ? 0 : (this.stage % 3);
 
     this.phase = 'CLEARED';
@@ -2344,6 +2365,7 @@ export class KintsugiCanvasEngine {
     }
     if (this.pendingAwakening) {
       this.pendingAwakening = false;
+      this.choosingAbility = true;
       this.phase = 'INTERLUDE';
       this.emitHud();
       this.cb.onAwakeningReady(this.stage, this.longestChainInRun);
@@ -3383,11 +3405,13 @@ export class KintsugiCanvasEngine {
     const size = label.length > 3 ? 11 : 13;
     ctx.font = this.font('600', size);
     const textWidth = Math.min(width - 4, ctx.measureText(label).width);
-    ctx.fillStyle = paper;
-    ctx.fillRect(-textWidth / 2 - 2, -size / 2 - 2, textWidth + 4, size + 4);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = paper;
     ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.strokeText(label, 0, 0.5, textWidth);
     ctx.fillText(label, 0, 0.5, textWidth);
   }
 
