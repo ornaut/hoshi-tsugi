@@ -1258,3 +1258,6 @@ a.home-link {
 .records-sheet .shared-ranks small { display: block; margin-top: 2px; font-size: 12px; }
 .records-sheet .rank-row { font-size: 14px; grid-template-columns: minmax(32px, auto) 1fr auto; }
 .records-sheet .rank-i { color: #524024; font-weight: 600; }
+.lamp-revive { display: block; margin: 14px auto 5px; min-height: 44px; padding: 8px 14px; border: 1px solid #92774f; color: #3a2c18; background: #efdfbd; font: inherit; cursor: pointer; }
+.lamp-revive:disabled { opacity: .65; cursor: default; }
+[data-ad-status] { display: block; }

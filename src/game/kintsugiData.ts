@@ -179,36 +179,6 @@ export const ABILITIES: AbilityDef[] = [
   },
 ];
 
-export type BossForm = 'ECLIPSE_MONOLITH' | 'SERAPHIC_LOTUS' | 'ARMILLARY_THRONE';
-
-export interface BossArchetype {
-  form: BossForm;
-  title: string;
-  subtitle: string;
-  armorCount: number;
-}
-
-export const BOSS_ARCHETYPES: BossArchetype[] = [
-  {
-    form: 'ECLIPSE_MONOLITH',
-    title: '欠け月',
-    subtitle: 'ひびの入った月',
-    armorCount: 6,
-  },
-  {
-    form: 'SERAPHIC_LOTUS',
-    title: '蓮車',
-    subtitle: '空に残った祭りの山車',
-    armorCount: 8,
-  },
-  {
-    form: 'ARMILLARY_THRONE',
-    title: '天儀',
-    subtitle: '壊れた天球儀',
-    armorCount: 8,
-  },
-];
-
 export type FormationArchetype = 'GEOMETRY' | 'CONSTELLATION' | 'GUARDIAN_BOSS';
 export type StageTier = 'normal' | 'mid' | 'grand';
 
@@ -429,6 +399,7 @@ export interface KintsugiRecord {
 }
 
 export interface RunSnapshot {
+  revivesUsed?: number;
   awaitingAbility?: boolean;
   retryAfterAbility?: boolean;
   replayPearls?: number;
@@ -566,6 +537,7 @@ export function loadRun(): RunSnapshot | null {
     const parsed = JSON.parse(raw);
     if (!parsed?.stage) return null;
     return {
+      revivesUsed: Number.isInteger(parsed.revivesUsed) ? parsed.revivesUsed : 0,
       retryAfterAbility: parsed.retryAfterAbility === true,
       awaitingAbility: parsed.awaitingAbility === true,
       replayPearls: parsed.replayPearls,

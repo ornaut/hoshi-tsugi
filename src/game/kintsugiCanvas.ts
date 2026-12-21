@@ -2,8 +2,6 @@ import { sound } from '../audio/kintsugiAudio';
 import {
   ABILITIES,
   AbilityId,
-  BOSS_ARCHETYPES,
-  BossForm,
   RunSnapshot,
   RoundScore,
   SEALS_PER_AWAKENING,
@@ -77,17 +75,9 @@ export interface PearlOrb {
   phase: number;
 }
 
-export interface BossArmorSegment {
-  index: number;
-  hp: bigint;
-  maxHp: bigint;
-  hitFlash: number;
-  scalePop: number;
-}
-
 export interface GuardianEntity {
+  linkedStars: Set<number>;
   id: number;
-  form: BossForm;
   title: string;
   subtitle: string;
   x: number;
@@ -95,15 +85,12 @@ export interface GuardianEntity {
   targetY: number;
   vx: number;
   coreR: number;
-  armorR: number;
   hp: bigint;
   maxHp: bigint;
   rotPrimary: number;
-  rotSecondary: number;
   breathPhase: number;
   hitFlash: number;
   scalePop: number;
-  segments: BossArmorSegment[];
 }
 
 export interface SeirinRing {
@@ -281,6 +268,7 @@ export class KintsugiCanvasEngine {
   private replayCap?: number;
   private replayPearls?: number;
   private orbSlot = 0;
+  public revivesUsed = 0;
   private pendingAwakening = false;
   private choosingAbility = false;
   private retryAfterAbility = false;
@@ -562,7 +550,7 @@ export class KintsugiCanvasEngine {
       this.cb.onAwakeningReady(this.stage, this.longestChainInRun);
       return;
     }
-    this.setupStage(this.stage, snap.roundScore);
+    this.setupStage(this.stage, snap.roundScore, snap.revivesUsed);
     this.cb.onPrologueDismissed();
   }
 
@@ -570,6 +558,7 @@ export class KintsugiCanvasEngine {
     return {
       stage: this.stage,
       replayPearls: this.replayPearls,
+      revivesUsed: this.revivesUsed,
       retryAfterAbility: this.retryAfterAbility,
       awaitingAbility: this.pendingAwakening || this.choosingAbility,
       roundScore: this.phase === 'CLEARED' || this.phase === 'INTERLUDE' ? undefined : { ...this.roundScore },
@@ -655,8 +644,9 @@ export class KintsugiCanvasEngine {
   // STAGE & BOSS GENERATOR
   // ============================================================================
 
-  public setupStage(stageNum: number, score?: RoundScore): void {
+  public setupStage(stageNum: number, score?: RoundScore, revivesUsed = 0): void {
     this.replayCap = this.cb.replayCap?.(stageNum, ownedPearls(this.stageClearBonusPearls, this.collectedOrbPearls, this.ranks.pearl_surge, stageNum));
+    this.revivesUsed = Math.min(3, Math.max(0, revivesUsed));
     this.orbSlot = 0;
     this.roundScore = score ? { ...score } : { peakChain: 0, peakPearls: this.getBasePearlCount(), maxCombo: 0 };
     const bp = getStageBlueprint(stageNum);
@@ -817,81 +807,31 @@ export class KintsugiCanvasEngine {
     if (bp.stage >= 2) this.addOrb(TABLET_W * 0.82, 268, 1);
   }
 
-  /**
-   * Stage 5, 10, 15...: PROCEDURAL CELESTIAL KARAKURI BOSS!
-   * Features individually destructible Hakuji Porcelain Armor Segments + Sacred Eclipse/Lotus/Armillary Core!
-   */
   private buildGuardianBoss(bp: StageBlueprint): void {
-    const bossIdx = Math.floor(Math.max(0, bp.stage / 12 - 1)) % BOSS_ARCHETYPES.length;
-    const arch = BOSS_ARCHETYPES[bossIdx];
-    const coreHp = scaleCombatValue(bp.baseHp, bp.stage <= 12 ? 4.4 : 5.4);
-    const segHp = scaleCombatValue(bp.baseHp, 0.8, 7n);
-
-    const segments: BossArmorSegment[] = [];
-    for (let i = 0; i < arch.armorCount; i++) {
-      segments.push({
-        index: i,
-        hp: segHp,
-        maxHp: segHp,
-        hitFlash: 0,
-        scalePop: 1,
-      });
-    }
-
     const fig = constellationForStage(bp.stage);
-    const startY = 148;
-    this.guardian = {
-      id: this.nextId++,
-      form: arch.form,
-      title: fig.title,
-      subtitle: '',
-      x: TABLET_W * 0.5,
-      y: startY - 22,
-      targetY: startY,
-      vx: 16 + Math.min(36, bp.stage * 0.22),
-      coreR: 33,
-      armorR: 65,
-      hp: coreHp,
-      maxHp: coreHp,
-      rotPrimary: 0,
-      rotSecondary: 0,
-      breathPhase: 0,
-      hitFlash: 0,
-      scalePop: 1,
-      segments,
-    };
-
-    // Upper canopy — also descends, so the board keeps pressing the shop floor
-    for (const c of [1, 2, 3, 4]) {
-      this.addVessel(this.colX(c), 68, scaleCombatValue(bp.baseHp, 0.72), 'OCTAGON', false, false, 0);
-    }
-    // Flanking vermilion — they walk the threshold too
-    for (const c of [0, 5]) {
-      this.addVessel(this.colX(c), 168, scaleCombatValue(bp.baseHp, 0.5), 'DIAMOND', true, false, 0);
-    }
-    for (const c of [1, 4]) {
-      this.addVessel(this.colX(c), 236, scaleCombatValue(bp.baseHp, 0.62), 'HEXAGON', false, false, 0);
-    }
-    this.addOrb(this.colX(0), 108, 1);
-    this.addOrb(this.colX(5), 108, 1);
-
-    const ids: number[] = [];
-    fig.stars.slice(0, 4).forEach((star, i) => {
-      const p = this.mapStar(star.x, 0.08 + star.y * 0.22);
-      this.addVessel(
-        p.x,
-        Math.min(92, p.y),
-        scaleCombatValue(bp.baseHp, 0.55),
-        i % 2 === 0 ? 'DISC' : 'HEXAGON',
-        false,
-        false,
-        0
-      );
-      ids.push(this.vessels[this.vessels.length - 1].id);
+    const coreStar = fig.stars.find(star => star.armored) ?? fig.stars[Math.floor(fig.stars.length / 2)];
+    const ids = fig.stars.map(star => {
+      const x = 40 + star.x * 310;
+      const y = 66 + star.y * 222;
+      if (star === coreStar) {
+        const hp = scaleCombatValue(bp.baseHp, 3.8);
+        this.guardian = {
+          id: this.nextId++, title: fig.title, subtitle: fig.lore, x, y: y - 22, targetY: y,
+          vx: 0, coreR: 21, hp, maxHp: hp, linkedStars: new Set(),
+          rotPrimary: 0, breathPhase: 0, hitFlash: 0, scalePop: 1,
+        };
+        return this.guardian.id;
+      }
+      const hp = scaleCombatValue(bp.baseHp, star.armored ? 1.65 : 1.1);
+      this.addVessel(x, y, hp, star.vermilion ? 'DIAMOND' : 'HEXAGON', !!star.vermilion, !!star.armored, 0);
+      return this.vessels[this.vessels.length - 1].id;
     });
-    this.figureLinks = fig.edges
-      .filter(([a, b]) => ids[a] && ids[b])
-      .map(([a, b]) => [ids[a], ids[b]]);
+    this.figureLinks = fig.edges.map(([a, b]) => [ids[a], ids[b]]);
+    const core = this.guardian!;
+    for (const [a, b] of this.figureLinks) {
+      if (a === core.id) core.linkedStars.add(b);
+      if (b === core.id) core.linkedStars.add(a);
+    }
     sound.playPorcelainShatter(true);
   }
 
@@ -943,7 +883,7 @@ export class KintsugiCanvasEngine {
 
   public getGuardianTurnsUntilBreach(): number | null {
     if (!this.guardian) return null;
-    const breachCenterY = SEAL_LINE_Y - this.guardian.armorR;
+    const breachCenterY = SEAL_LINE_Y - this.guardian.coreR;
     const remPx = breachCenterY - this.guardian.targetY;
     return Math.max(1, Math.ceil(remPx / BOSS_DESCENT_Y));
   }
@@ -1507,26 +1447,12 @@ export class KintsugiCanvasEngine {
     // Update Procedural Celestial Boss (including smooth turn-by-turn descent!)
     if (this.guardian) {
       const g = this.guardian;
-      g.y += (g.targetY - g.y) * Math.min(1, rawDt * 8.5);
+      g.y += (g.targetY - g.y) * Math.min(1, rawDt * 10);
       g.rotPrimary += dt * 0.48;
-      g.rotSecondary -= dt * 0.72;
       g.breathPhase += dt * 1.35;
       if (g.hitFlash > 0) g.hitFlash = Math.max(0, g.hitFlash - rawDt * 5.5);
       if (g.scalePop > 1) g.scalePop = Math.max(1, g.scalePop - rawDt * 4.2);
-      for (const seg of g.segments) {
-        if (seg.hitFlash > 0) seg.hitFlash = Math.max(0, seg.hitFlash - rawDt * 5.5);
-        if (seg.scalePop > 1) seg.scalePop = Math.max(1, seg.scalePop - rawDt * 4.8);
-      }
 
-      g.x += g.vx * dt;
-      const bound = g.armorR + 28;
-      if (g.x < bound) {
-        g.x = bound;
-        g.vx = Math.abs(g.vx);
-      } else if (g.x > TABLET_W - bound) {
-        g.x = TABLET_W - bound;
-        g.vx = -Math.abs(g.vx);
-      }
     }
 
     // Rank 3+ `kintsugi_slash`: Lingering Golden Seams
@@ -1822,79 +1748,12 @@ export class KintsugiCanvasEngine {
   }
 
   /**
-   * Articulated Boss Collision:
-   * 1. Checks each intact Porcelain Armor Plate / Blooming Lotus Sword-Petal / Obelisk!
-   * 2. Checks the central True Core (`真核`)!
+   * The other stars use vessel collisions. This hit circle matches the central boss star.
    */
   private collidePearlWithBoss(p: GoldenPearl, baseDmg: bigint): boolean {
     const g = this.guardian;
     if (!g) return false;
 
-    const totalSegs = g.segments.length;
-    const dynamicArmorR =
-      g.form === 'SERAPHIC_LOTUS'
-        ? g.armorR + Math.sin(g.breathPhase) * 10
-        : g.armorR;
-
-    // 1. Check destructible outer Porcelain Armor Segments
-    for (let k = 0; k < totalSegs; k++) {
-      const seg = g.segments[k];
-      if (seg.hp <= 0) continue;
-
-      const ang =
-        (k % 2 === 1 && g.form === 'ARMILLARY_THRONE'
-          ? g.rotSecondary + Math.PI / totalSegs
-          : g.rotPrimary) +
-        (k / totalSegs) * Math.PI * 2;
-      const sx = g.x + Math.cos(ang) * dynamicArmorR;
-      const sy = g.y + Math.sin(ang) * dynamicArmorR;
-      const hitRadius = g.form === 'ECLIPSE_MONOLITH' ? 16.5 : 14.5;
-
-      const dist = Math.hypot(p.x - sx, p.y - sy);
-      if (dist <= hitRadius + p.r) {
-        const nx = (p.x - sx) / Math.max(0.1, dist);
-        const ny = (p.y - sy) / Math.max(0.1, dist);
-        const curSpd = Math.hypot(p.vx, p.vy);
-        p.x = sx + nx * (hitRadius + p.r + 1);
-        p.y = sy + ny * (hitRadius + p.r + 1);
-        p.vx = nx * curSpd;
-        p.vy = ny * curSpd;
-        p.bounces++;
-
-        const hitDmg = baseDmg + BigInt(p.bonusNextHit);
-        p.bonusNextHit = 0;
-        seg.hp -= hitDmg;
-        seg.hitFlash = 1;
-        seg.scalePop = 1.15;
-
-        this.incrementChain(p.x, p.y);
-        this.spawnImpactSparks(p.x, p.y, false);
-        sound.playPorcelainChime(this.chainCount, false);
-
-        if (seg.hp <= 0) {
-          // ARMOR SEGMENT SHATTERED! Permanently opens a breach & shocks the True Core!
-          this.burstPorcelainShards(sx, sy, 14, true);
-          this.ripples.push({
-            x: sx,
-            y: sy,
-            r: 5,
-            maxR: 54,
-            color: this.skin.gold,
-            alpha: 0.95,
-            lineWidth: 2,
-          });
-          sound.playPorcelainShatter(true);
-          this.spawnWhisper(sx, sy - 8, '欠けた', this.skin.gold, 12);
-          this.spawnEphemeralBurstPearls(sx, sy, 2);
-          const fractureShock = scaleCombatValue(g.maxHp, 0.09, 8n);
-          this.strikeGuardianCore(fractureShock, g.x, g.y, false);
-        }
-        this.checkGoldLightningProc(sx, sy, -1);
-        return true;
-      }
-    }
-
-    // 2. Check True Core (`真核`)!
     const distCore = Math.hypot(p.x - g.x, p.y - g.y);
     if (distCore <= g.coreR + p.r) {
       const nx = (p.x - g.x) / Math.max(0.1, distCore);
@@ -1986,6 +1845,9 @@ export class KintsugiCanvasEngine {
       const vy = v.y;
       const wasVermilion = v.isVermilion;
       this.vessels.splice(idx, 1);
+      if (this.guardian?.linkedStars.delete(v.id) && !this.guardian.linkedStars.size) {
+        this.spawnWhisper(this.guardian.x, this.guardian.y - 32, '核の守りが解けた', this.skin.gold, 14);
+      }
 
       this.burstPorcelainShards(vx, vy, wasVermilion ? 12 : 7, wasVermilion);
       sound.playPorcelainShatter(wasVermilion);
@@ -2062,7 +1924,7 @@ export class KintsugiCanvasEngine {
     const g = this.guardian;
     if (!g) return;
 
-    g.hp -= dmg;
+    g.hp -= g.linkedStars.size ? scaleCombatValue(dmg, 0.7) : dmg;
     g.hitFlash = 1;
     g.scalePop = isDirectCore ? 1.09 : 1.04;
 
@@ -2223,7 +2085,7 @@ export class KintsugiCanvasEngine {
     for (let i = this.vessels.length - 1; i >= 0; i--) {
       const v = this.vessels[i];
       if (v.anchored) continue;
-      v.targetY += TURN_DESCENT_Y;
+      v.targetY += isBossStage(this.stage) ? BOSS_DESCENT_Y : TURN_DESCENT_Y;
       if (v.targetY + v.radius >= SEAL_LINE_Y) {
         breached = true;
         this.burstPorcelainShards(v.x, v.y, 9, true);
@@ -2242,7 +2104,7 @@ export class KintsugiCanvasEngine {
     if (this.guardian) {
       const g = this.guardian;
       g.targetY += BOSS_DESCENT_Y;
-      const breachCenterY = SEAL_LINE_Y - g.armorR;
+      const breachCenterY = SEAL_LINE_Y - g.coreR;
       if (g.targetY >= breachCenterY) {
         breached = true;
         g.y = g.targetY = breachCenterY;
@@ -2281,6 +2143,27 @@ export class KintsugiCanvasEngine {
     }
     this.emitHud();
     this.persistRun();
+  }
+
+  public reviveWithLamp(): boolean {
+    if (this.phase !== 'SHATTERED' || this.revivesUsed >= 3) return false;
+    this.revivesUsed++;
+    this.integrity = 1;
+    for (const star of this.vessels) {
+      if (star.anchored) continue;
+      star.targetY = Math.max(40, star.targetY - 3 * TURN_DESCENT_Y);
+      star.y = star.targetY;
+    }
+    if (this.guardian) {
+      this.guardian.targetY = Math.max(40, this.guardian.targetY - 3 * TURN_DESCENT_Y);
+      this.guardian.y = this.guardian.targetY;
+    }
+    this.phase = 'AIMING';
+    this.chainCount = 0;
+    if (this.ranks.kintsugi_slash >= 2) this.slashesLeft = this.maxSlashes;
+    this.emitHud();
+    this.persistRun();
+    return true;
   }
 
   private concludeStageCleared(): void {
@@ -2527,7 +2410,7 @@ export class KintsugiCanvasEngine {
       basePearlCount: this.phase === 'FLIGHT' ? this.launchTotalThisVolley : this.getBasePearlCount(),
       pearlDamage: this.getCurrentPearlDamage(),
       guardianTitle: this.guardian ? this.guardian.title : null,
-      guardianSubtitle: this.guardian ? this.guardian.subtitle : null,
+      guardianSubtitle: this.guardian ? (this.guardian.linkedStars.size ? `核の守り ${this.guardian.linkedStars.size}本` : '核が露出') : null,
       guardianRatio: this.guardian ? Math.max(0, Number(this.guardian.hp) / Number(this.guardian.maxHp)) : 0,
       guardianTurnsLeft: this.getGuardianTurnsUntilBreach(),
       acquiredBadges: badges,
@@ -2729,8 +2612,8 @@ export class KintsugiCanvasEngine {
       ctx.lineWidth = 1.7;
       ctx.beginPath();
       for (const [a, b] of this.figureLinks) {
-        const va = this.vessels.find((v) => v.id === a);
-        const vb = this.vessels.find((v) => v.id === b);
+        const va = this.guardian?.id === a ? this.guardian : this.vessels.find(v => v.id === a);
+        const vb = this.guardian?.id === b ? this.guardian : this.vessels.find(v => v.id === b);
         if (!va || !vb) continue;
         ctx.moveTo(va.x, va.y);
         ctx.lineTo(vb.x, vb.y);
@@ -2799,7 +2682,7 @@ export class KintsugiCanvasEngine {
 
     // PROCEDURAL ARCHITECTURAL BOSS!
     if (this.guardian) {
-      this.drawProceduralBoss(ctx, this.guardian);
+      this.drawConstellationCore(ctx, this.guardian);
     }
 
     // Lingering Kintsugi Gold Seams
@@ -2996,10 +2879,10 @@ export class KintsugiCanvasEngine {
   }
 
   // ============================================================================
-  // 3 BESPOKE PROCEDURAL SACRED KARAKURI BOSS ARCHITECTURES
+  // CONSTELLATION CORE
   // ============================================================================
 
-  private drawProceduralBoss(ctx: CanvasRenderingContext2D, g: GuardianEntity): void {
+  private drawConstellationCore(ctx: CanvasRenderingContext2D, g: GuardianEntity): void {
     ctx.save();
     ctx.translate(g.x, g.y);
     ctx.scale(g.scalePop, g.scalePop);
@@ -3012,391 +2895,19 @@ export class KintsugiCanvasEngine {
     ctx.drawImage(this.coronaGlowSprite, -auraSize * 0.5, -auraSize * 0.5, auraSize, auraSize);
     ctx.restore();
 
-    if (g.form === 'ECLIPSE_MONOLITH') {
-      this.drawBossEclipseMonolith(ctx, g);
-    } else if (g.form === 'SERAPHIC_LOTUS') {
-      this.drawBossSeraphicLotus(ctx, g);
-    } else {
-      this.drawBossArmillaryThrone(ctx, g);
-    }
-
-    ctx.restore();
-  }
-
-  /**
-   * BOSS I (Stage 5): 『蝕天の機巧 — ECLIPSE SERAPH』
-   * Sweeping 6-Winged 24K Gold Filigree + 6 Faceted Hakuji Greatsword Relics + Tracking Eclipse Eye!
-   */
-  private drawBossEclipseMonolith(ctx: CanvasRenderingContext2D, g: GuardianEntity): void {
-    const wingLift = Math.sin(g.breathPhase * 1.1) * 0.08;
-
-    // A. Sweeping 6-Winged Golden Seraphim Silhouette (`黄金の六翼`)
-    for (const side of [-1, 1]) {
-      for (let w = 0; w < 3; w++) {
-        ctx.save();
-        ctx.scale(side, 1);
-        ctx.rotate((-0.34 + w * 0.34 + wingLift * (w + 1) * 0.5));
-        const len = 118 - w * 14;
-        ctx.beginPath();
-        ctx.moveTo(28, -4);
-        ctx.quadraticCurveTo(len * 0.58, -22, len, -8);
-        ctx.quadraticCurveTo(len * 0.65, 4, 30, 5);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(230, 184, 92, 0.09)';
-        ctx.fill();
-        ctx.strokeStyle = w === 0 ? 'rgba(242, 196, 100, 0.68)' : 'rgba(230, 184, 92, 0.38)';
-        ctx.lineWidth = w === 0 ? 1.3 : 0.9;
-        ctx.stroke();
-
-        // Inner feather vein
-        ctx.beginPath();
-        ctx.moveTo(34, -1);
-        ctx.quadraticCurveTo(len * 0.55, -10, len * 0.88, -6);
-        ctx.strokeStyle = 'rgba(230, 184, 92, 0.28)';
-        ctx.lineWidth = 0.7;
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-
-    // B. Sacred Astrolabe Halo & 4 Long Cardinal Spears
-    ctx.save();
-    ctx.rotate(g.rotSecondary * 0.35);
-    ctx.strokeStyle = 'rgba(230, 184, 92, 0.32)';
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    ctx.arc(0, 0, 78, 0, Math.PI * 2);
-    ctx.stroke();
-
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2;
-      ctx.save();
-      ctx.rotate(a);
-      ctx.strokeStyle = 'rgba(242, 196, 100, 0.75)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(0, -44);
-      ctx.lineTo(4, -54);
-      ctx.lineTo(0, -96);
-      ctx.lineTo(-4, -54);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.restore();
-    }
-    ctx.restore();
-
-    // C. Counter-Rotating Golden Octagram Filigree
-    ctx.save();
-    ctx.rotate(g.rotSecondary);
-    ctx.strokeStyle = 'rgba(230, 184, 92, 0.5)';
-    ctx.lineWidth = 1.0;
-    for (let sq = 0; sq < 2; sq++) {
-      ctx.save();
-      ctx.rotate((sq * Math.PI) / 4);
-      ctx.strokeRect(-35, -35, 70, 70);
-      ctx.restore();
-    }
-    ctx.restore();
-
-    // D. 6 Sculpted Faceted Hakuji Porcelain Greatsword Relics (Individually Destructible!)
-    const total = g.segments.length;
-    for (let k = 0; k < total; k++) {
-      const seg = g.segments[k];
-      if (seg.hp <= 0) continue;
-
-      const ang = g.rotPrimary + (k / total) * Math.PI * 2;
-      const dmgRatio = 1 - Math.max(0, Number(seg.hp) / Number(seg.maxHp));
-
-      ctx.save();
-      ctx.rotate(ang);
-      ctx.translate(g.armorR, 0);
-      ctx.scale(seg.scalePop, seg.scalePop);
-
-      // Regal Sculpted Porcelain Shield-Blade oriented tangentially & outward!
-      ctx.beginPath();
-      ctx.moveTo(-13, 0);
-      ctx.lineTo(-4, -18);
-      ctx.lineTo(10, -12);
-      ctx.lineTo(19, 0);
-      ctx.lineTo(10, 12);
-      ctx.lineTo(-4, 18);
-      ctx.closePath();
-
-      const pGrad = ctx.createLinearGradient(-12, -16, 16, 16);
-      if (seg.hitFlash > 0.25) {
-        pGrad.addColorStop(0, '#FFFDF9');
-        pGrad.addColorStop(1, '#FCE6AC');
-      } else {
-        pGrad.addColorStop(0, '#FAF6EE');
-        pGrad.addColorStop(1, '#D5CCB9');
-      }
-      ctx.fillStyle = pGrad;
-      ctx.fill();
-
-      ctx.strokeStyle = dmgRatio > 0.35 ? this.skin.gold : '#C2B7A3';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-
-      // Sculpted golden cross-filigree ridge
-      ctx.strokeStyle = 'rgba(230, 184, 92, 0.72)';
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      ctx.moveTo(-9, 0);
-      ctx.lineTo(15, 0);
-      ctx.moveTo(1, -12);
-      ctx.lineTo(1, 12);
-      ctx.stroke();
-
-      // Spreading 24K Kintsugi fracture veins when damaged
-      if (dmgRatio > 0.08) {
-        ctx.strokeStyle = this.skin.vermilion;
-        ctx.lineWidth = 1.2 + dmgRatio * 0.8;
-        ctx.beginPath();
-        ctx.moveTo(-4, -10);
-        ctx.lineTo(3, 1);
-        ctx.lineTo(11, 8);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // E. Blazing Solar Corona + Tracking Obsidian Eclipse Eye!
-    this.drawSacredEclipseCore(ctx, g);
-  }
-
-  /**
-   * BOSS II (Stage 10): 『八葉の機神 — SERAPHIC LOTUS』
-   * Tall Pointed Buddhist Mandorla Halo (`舟形光背`) + Double-Tier Curved Porcelain Lotus Blades + Dharma Wheel
-   */
-  private drawBossSeraphicLotus(ctx: CanvasRenderingContext2D, g: GuardianEntity): void {
-    const dynamicR = g.armorR + Math.sin(g.breathPhase) * 9;
-
-    // A. Grand Pointed Sacred Mandorla Halo (`黄金の舟形光背`) behind Boss!
-    ctx.save();
-    ctx.strokeStyle = 'rgba(230, 184, 92, 0.38)';
-    ctx.fillStyle = 'rgba(217, 65, 54, 0.05)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(0, -108);
-    ctx.quadraticCurveTo(96, -24, 0, 98);
-    ctx.quadraticCurveTo(-96, -24, 0, -108);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(0, -96);
-    ctx.quadraticCurveTo(80, -20, 0, 86);
-    ctx.quadraticCurveTo(-80, -20, 0, -96);
-    ctx.closePath();
-    ctx.strokeStyle = 'rgba(230, 184, 92, 0.2)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    ctx.restore();
-
-    // B. Inner Golden Sub-Petals (8 filigree petals counter-rotating)
-    ctx.save();
-    ctx.rotate(g.rotSecondary * 0.7);
-    for (let i = 0; i < 8; i++) {
-      ctx.save();
-      ctx.rotate((i * Math.PI) / 4);
-      ctx.strokeStyle = 'rgba(230, 184, 92, 0.45)';
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      ctx.moveTo(28, 0);
-      ctx.quadraticCurveTo(42, -9, 54, 0);
-      ctx.quadraticCurveTo(42, 9, 28, 0);
-      ctx.stroke();
-      ctx.restore();
-    }
-    ctx.restore();
-
-    // C. 8 Sculpted S-Curved White-Porcelain Lotus Sword-Petals!
-    const total = g.segments.length;
-    for (let k = 0; k < total; k++) {
-      const seg = g.segments[k];
-      if (seg.hp <= 0) continue;
-
-      const ang = g.rotPrimary + (k / total) * Math.PI * 2;
-      const dmgRatio = 1 - Math.max(0, Number(seg.hp) / Number(seg.maxHp));
-
-      ctx.save();
-      ctx.rotate(ang);
-      ctx.translate(dynamicR, 0);
-      ctx.scale(seg.scalePop, seg.scalePop);
-
-      ctx.beginPath();
-      ctx.moveTo(-17, 0);
-      ctx.quadraticCurveTo(-3, -14, 24, 0);
-      ctx.quadraticCurveTo(-3, 14, -17, 0);
-      ctx.closePath();
-
-      const lGrad = ctx.createLinearGradient(-16, -12, 22, 12);
-      lGrad.addColorStop(0, seg.hitFlash > 0.25 ? '#FFFDF9' : '#FAF6EE');
-      lGrad.addColorStop(1, seg.hitFlash > 0.25 ? '#FCE6AC' : '#D8CFC0');
-      ctx.fillStyle = lGrad;
-      ctx.fill();
-
-      ctx.strokeStyle = '#E0B458';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-
-      // Gold & Vermilion central rib + side veins
-      ctx.strokeStyle = dmgRatio > 0.25 ? this.skin.vermilion : '#C99B3B';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(-12, 0);
-      ctx.lineTo(19, 0);
-      ctx.stroke();
-
-      ctx.fillStyle = this.skin.vermilion;
-      ctx.beginPath();
-      ctx.arc(-4, 0, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // D. Sacred Dharma-Eclipse Core
-    this.drawSacredEclipseCore(ctx, g);
-  }
-
-  /**
-   * BOSS III (Stage 15+): 『虚空の天球座 — OPHANIM ARMILLARY THRONE』
-   * Double-Edged 3D Engraved Golden Armillary Rings + 8 Pointed Star-Crystal Prisms + Tracking Seraph Eye!
-   */
-  private drawBossArmillaryThrone(ctx: CanvasRenderingContext2D, g: GuardianEntity): void {
-    // A. 3 Double-Edged Ribbon-Thick 3D Golden Armillary Gimbal Rings!
-    const gimbalRadii = [88, 68, 49];
-    for (let i = 0; i < gimbalRadii.length; i++) {
-      const gr = gimbalRadii[i];
-      const tilt = Math.max(0.22, Math.abs(Math.cos(g.breathPhase * (0.65 + i * 0.2) + i * 1.1)));
-      ctx.save();
-      ctx.rotate(g.rotPrimary * (i % 2 === 0 ? 1 : -1.25) + i * 1.05);
-      ctx.strokeStyle = i === 1 ? 'rgba(217, 65, 54, 0.78)' : 'rgba(242, 196, 100, 0.75)';
-      ctx.lineWidth = 1.7;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, gr, gr * tilt, 0, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.strokeStyle = 'rgba(230, 184, 92, 0.32)';
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, gr - 4, Math.max(2, (gr - 4) * tilt), 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // B. 8 Sharp Elongated 4-Pointed Star-Crystal Porcelain Prisms (`星晶プリズム`) — Never overlapping!
-    const total = g.segments.length;
-    for (let k = 0; k < total; k++) {
-      const seg = g.segments[k];
-      if (seg.hp <= 0) continue;
-
-      const ang =
-        (k % 2 === 1 ? g.rotSecondary + Math.PI / total : g.rotPrimary) +
-        (k / total) * Math.PI * 2;
-      const mx = Math.cos(ang) * g.armorR;
-      const my = Math.sin(ang) * g.armorR;
-
-      ctx.save();
-      ctx.translate(mx, my);
-      ctx.rotate(ang);
-      ctx.scale(seg.scalePop, seg.scalePop);
-
-      // Sleek 4-Pointed Sacred Star-Crystal!
-      ctx.beginPath();
-      ctx.moveTo(19, 0);
-      ctx.lineTo(3, -6.5);
-      ctx.lineTo(0, -15);
-      ctx.lineTo(-3, -6.5);
-      ctx.lineTo(-15, 0);
-      ctx.lineTo(-3, 6.5);
-      ctx.lineTo(0, 15);
-      ctx.lineTo(3, 6.5);
-      ctx.closePath();
-
-      ctx.fillStyle = seg.hitFlash > 0.25 ? '#FFFDF9' : '#F6F1E7';
-      ctx.fill();
-      ctx.strokeStyle = this.skin.gold;
-      ctx.lineWidth = 1.3;
-      ctx.stroke();
-
-      ctx.fillStyle = this.skin.vermilion;
-      ctx.beginPath();
-      ctx.arc(0, 0, 2.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // C. Tracking Seraphim Eclipse Core
-    this.drawSacredEclipseCore(ctx, g);
-  }
-
-  /**
-   * Shared Regal Centerpiece: Solar Corona + Obsidian Void + 4-Pointed Starburst + Cradle-Tracking Cinnabar Eye!
-   */
-  private drawSacredEclipseCore(ctx: CanvasRenderingContext2D, g: GuardianEntity): void {
-    // 16-Ray Golden & Vermilion Corona
-    ctx.save();
-    ctx.rotate(-g.rotPrimary * 1.3);
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      const rOuter = i % 2 === 0 ? g.coreR + 12 + Math.sin(g.breathPhase * 3 + i) * 3 : g.coreR + 6;
-      ctx.strokeStyle = i % 2 === 0 ? this.skin.gold : this.skin.vermilion;
-      ctx.lineWidth = i % 2 === 0 ? 1.4 : 0.9;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * g.coreR, Math.sin(a) * g.coreR);
-      ctx.lineTo(Math.cos(a) * rOuter, Math.sin(a) * rOuter);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // Obsidian Eclipse Void
-    ctx.fillStyle = g.hitFlash > 0.25 ? '#3C221D' : '#06050A';
-    ctx.beginPath();
-    ctx.arc(0, 0, g.coreR, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Subtle Tracking Cinnabar-Gold Iris (silently watches the player's pearl cradle!)
-    const lookDx = this.cradleX - g.x;
-    const lookDy = CRADLE_Y - g.y;
-    const lookDist = Math.max(1, Math.hypot(lookDx, lookDy));
-    const eyeX = (lookDx / lookDist) * 3.5;
-    const eyeY = (lookDy / lookDist) * 3.5;
-
-    ctx.save();
-    ctx.translate(eyeX, eyeY);
-    // Faint 4-pointed golden cross-star inside the abyss
-    ctx.strokeStyle = 'rgba(230, 184, 92, 0.32)';
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(-g.coreR + 7, 0);
-    ctx.lineTo(g.coreR - 7, 0);
-    ctx.moveTo(0, -g.coreR + 7);
-    ctx.lineTo(0, g.coreR - 7);
-    ctx.stroke();
-
-    // Glowing Vermilion Diamond Ring
-    ctx.strokeStyle = 'rgba(217, 65, 54, 0.78)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(0, -21);
-    ctx.lineTo(18, 0);
-    ctx.lineTo(0, 21);
-    ctx.lineTo(-18, 0);
-    ctx.closePath();
-    ctx.stroke();
-    ctx.restore();
-
-    // Outer 24K Gold Diamond-Ring Eclipse Rim
-    ctx.strokeStyle = g.hitFlash > 0.2 ? '#FFFDF5' : this.skin.gold;
-    ctx.lineWidth = 2.2;
+    // The outline follows the hit circle. The eight-point star distinguishes the core from a sealed stone.
+    ctx.strokeStyle = this.skin.gold;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(0, 0, g.coreR, 0, Math.PI * 2);
     ctx.stroke();
-
-    // Crisp Ceremonial Core HP Numeral
-    this.drawHealthLabel(ctx, g.hp, g.coreR * 1.65, '#25212b', '#fff7df');
+    this.traceChartStar(ctx, 0, 0, g.coreR, 8);
+    ctx.fillStyle = g.hitFlash > 0.25 ? '#e6bd68' : '#886125';
+    ctx.fill();
+    ctx.strokeStyle = '#4b331b';
+    ctx.stroke();
+    this.drawHealthLabel(ctx, g.hp, g.coreR * 1.75, '#634419', '#fff5ce');
+    ctx.restore();
   }
 
   private drawHealthLabel(ctx: CanvasRenderingContext2D, hp: bigint, width: number, paper: string, ink: string): void {

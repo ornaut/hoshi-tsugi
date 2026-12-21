@@ -33,7 +33,7 @@ import {
 } from '../game/kintsugiData';
 import { atlasFigure, magnitudeMilestones, magnitudeOf } from '../game/constellations';
 import { stageCaption } from '../game/visualTheme';
-import { noteStageClearedForAds } from '../native/ads';
+import { rewardAdsConfigured, showRewarded, privacyOptionsRequired, showAdPrivacyOptions } from '../native/ads';
 
 function escapeText(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -221,7 +221,7 @@ export class KintsugiApp {
         this.shared.note(stageReached, this.engine.exportRun().roundScore);
         this.noteProgress(stageReached, longestChain);
         const snap = this.engine.exportRun();
-        this.run = { ...snap, integrity: snap.maxIntegrity, roundScore: undefined };
+        this.run = { ...snap, integrity: snap.maxIntegrity, revivesUsed: 0, roundScore: undefined };
         saveRun(this.run);
         this.playing = false;
         this.renderBrokenModal(stageReached, snap.roundScore?.maxCombo ?? 0);
@@ -378,7 +378,6 @@ export class KintsugiApp {
     if (isCampaignFinale(info.stage)) sound.playAtlasReturn();
     if (result.newNight || result.newChain || result.newFigure) sound.playRecordBreak();
     this.renderClearToast(info, result);
-    noteStageClearedForAds();
   }
 
   private handleAtlasComplete(info: {
@@ -551,7 +550,7 @@ export class KintsugiApp {
         if (gSub) {
           const turns = hud.guardianTurnsLeft;
           if (turns !== null) {
-            gSub.textContent = turns <= 2 ? `地平まで あと${turns}手` : `あと${turns}手`;
+            gSub.textContent = `${hud.guardianSubtitle} · あと${turns}手`;
             gSub.style.color = turns <= 2 ? '#ff8a7a' : 'var(--lamp)';
           } else if (hud.guardianSubtitle) {
             gSub.textContent = hud.guardianSubtitle;
@@ -725,13 +724,15 @@ export class KintsugiApp {
         <div class="record-list privacy-points">
           <div><span>保存</span><strong>進行・能力は端末内</strong></div>
           <div><span>通信</span><strong>図番号と成績を匿名で送信</strong></div>
-          <div><span>広告</span><strong>なし</strong></div>
+          <div><span>広告</span><strong>復活時に任意で視聴</strong></div>
           <div><span>子ども向け</span><strong>対象外</strong></div>
         </div>
         <p class="menu-lead">進行と記録はこの端末に保存されます。詳しくはプライバシーポリシーをご覧ください。</p>
+        ${privacyOptionsRequired ? '<button class="home-link" id="ad-privacy">広告のプライバシー設定</button>' : ''}
         <button class="home-link dim" id="btn-policy">全文を開く</button>
       </div>
     `);
+    this.frame.querySelector('#ad-privacy')?.addEventListener('click', () => void showAdPrivacyOptions());
     this.frame.querySelector('#btn-policy')?.addEventListener('click', () => {
       this.renderMenuHost(`
         <div class="menu-sheet">
@@ -1020,10 +1021,36 @@ export class KintsugiApp {
           <h2 class="clear-title">ラウンド失敗</h2>
           <p>星が地平線に届きました。</p>
           <table class="result-stats"><tbody><tr><th>最大コンボ</th><td>${maxCombo}</td></tr></tbody></table>
+          <button class="lamp-revive" data-revive ${!rewardAdsConfigured || this.engine.revivesUsed >= 3 ? 'disabled' : ''}>
+            広告を見て灯で復活　残り${3 - this.engine.revivesUsed}回
+          </button>
+          <small data-ad-status role="status">${this.engine.revivesUsed >= 3 ? 'この挑戦の灯は使い切りました。' : !rewardAdsConfigured ? '現在、広告の配信はありません。' : '視聴完了で、残った星の盤面から続けます。'}</small>
           <button class="prologue-trigger-btn" data-testid="btn-mend-again">再プレイ</button>
           <div class="result-links"><button data-result-home>ホーム</button></div>
         </section>
       </div>`;
+    const revive = host.querySelector<HTMLButtonElement>('[data-revive]')!;
+    const status = host.querySelector<HTMLElement>('[data-ad-status]')!;
+    revive.addEventListener('click', async () => {
+      if (revive.disabled) return;
+      const buttons = host.querySelectorAll<HTMLButtonElement>('button');
+      buttons.forEach(button => button.disabled = true);
+      status.textContent = '広告を読み込んでいます…';
+      try {
+        const earned = await showRewarded();
+        if (!revive.isConnected) return;
+        if (earned && this.engine.phase === 'SHATTERED') {
+          this.playing = true;
+          this.engine.reviveWithLamp();
+        } else {
+          status.textContent = '視聴を完了すると復活できます。';
+        }
+      } catch {
+        status.textContent = '広告を表示できませんでした。灯の回数は消費されていません。';
+      } finally {
+        if (revive.isConnected) buttons.forEach(button => button.disabled = false);
+      }
+    });
     host.querySelector('[data-testid=btn-mend-again]')?.addEventListener('click', () => {
       this.clearCeremonyModal();
       this.continueRun();
