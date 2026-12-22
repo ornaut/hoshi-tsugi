@@ -1,6 +1,5 @@
 import { sound } from '../audio/kintsugiAudio';
 import {
-  ABILITIES,
   AbilityId,
   RunSnapshot,
   RoundScore,
@@ -201,12 +200,6 @@ export type EnginePhase =
   | 'INTERLUDE'
   | 'SHATTERED';
 
-export interface ActiveAbilityBadge {
-  id: AbilityId;
-  shortCrest: string;
-  rank: number;
-}
-
 export interface KintsugiHudState {
   phase: EnginePhase;
   stage: number;
@@ -228,7 +221,6 @@ export interface KintsugiHudState {
   guardianSubtitle: string | null;
   guardianRatio: number;
   dangerTurns: number | null;
-  acquiredBadges: ActiveAbilityBadge[];
 }
 
 export interface KintsugiCallbacks {
@@ -2396,14 +2388,6 @@ export class KintsugiCanvasEngine {
 
   private emitHud(): void {
     this.updateBreachWarning();
-    const badges: ActiveAbilityBadge[] = [];
-    for (const def of ABILITIES) {
-      const r = this.ranks[def.id] ?? 0;
-      if (r > 0) {
-        badges.push({ id: def.id, shortCrest: def.shortCrest, rank: r });
-      }
-    }
-
     this.cb.onStateChange({
       phase: this.phase,
       stage: this.stage,
@@ -2425,7 +2409,6 @@ export class KintsugiCanvasEngine {
       guardianSubtitle: this.guardian ? (this.guardian.linkedStars.size ? `核の守り ${this.guardian.linkedStars.size}本` : '核が露出') : null,
       guardianRatio: this.guardian ? Math.max(0, Number(this.guardian.hp) / Number(this.guardian.maxHp)) : 0,
       dangerTurns: this.dangerTurns,
-      acquiredBadges: badges,
     });
   }
 

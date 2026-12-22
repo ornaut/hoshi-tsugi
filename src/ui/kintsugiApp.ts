@@ -39,8 +39,6 @@ function escapeText(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-const RANK_MARKS = ['', '1', '2', '3', '4', '5'];
-
 type MenuView = 'home' | 'nights' | 'records' | 'privacy';
 
 export class KintsugiApp {
@@ -124,8 +122,6 @@ export class KintsugiApp {
             <button class="glyph-btn" id="btn-sound" aria-label="ゲーム音" aria-pressed="${this.record.soundOn}">音 ${this.record.soundOn ? '入' : '切'}</button>
           </div>
         </header>
-
-        <div class="ability-crest-strip" id="ability-crest-strip" data-testid="ability-crests"></div>
 
         <div class="guardian-strip" id="guardian-strip">
           <div class="guardian-strip-row">
@@ -258,31 +254,22 @@ export class KintsugiApp {
     return pts.join(' ');
   }
 
-  private figureSvg(stage: number, w: number, h: number, cls = 'night-glyph', animate = false): string {
+  private figureSvg(stage: number, open: boolean): string {
     const fig = atlasFigure(stage);
-    const pad = 10;
-    const iw = w - pad * 2;
-    const ih = h - pad * 2;
-    const x = (s: { x: number; y: number }) => pad + s.x * iw;
-    const y = (s: { x: number; y: number }) => pad + s.y * ih;
-    const lines = fig.edges
-      .map(([a, b], i) => {
-        const p = fig.stars[a];
-        const q = fig.stars[b];
-        if (!p || !q) return '';
-        const anim = animate
-          ? `stroke-dasharray="160" stroke-dashoffset="160" style="animation:stitch-draw 0.9s ease ${0.12 + i * 0.08}s forwards"`
-          : '';
-        return `<line x1="${x(p).toFixed(1)}" y1="${y(p).toFixed(1)}" x2="${x(q).toFixed(1)}" y2="${y(q).toFixed(1)}" stroke="#8a6a2e" stroke-width="1.45" stroke-linecap="round" fill="none" ${anim}/>`;
-      })
-      .join('');
-    const dots = fig.stars
-      .map((s, i) => {
-        const pop = animate ? `style="animation:star-pop 0.35s ease ${0.35 + i * 0.05}s both"` : '';
-        return `<polygon points="${this.starPoly(x(s), y(s), cls === 'night-glyph' ? 3.4 : 4.6)}" fill="#2c2416" ${pop}/>`;
-      })
-      .join('');
-    return `<svg xmlns="http://www.w3.org/2000/svg" class="${cls}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" fill="#f4eee0" stroke="#8a6a2e" stroke-width="0.7"/>${lines}${dots}</svg>`;
+    const points = fig.stars.map(s => ({ x: 19 + s.x * 122, y: 9 + s.y * 82 }));
+    const links = open ? fig.edges.map(([a, b]) =>
+      `M${points[a].x} ${points[a].y}L${points[b].x} ${points[b].y}`
+    ).join(' ') : '';
+    const stars = points.map((p, i) => {
+      if (!open) return `<circle cx="${p.x}" cy="${p.y}" r="1.6"/>`;
+      const r = i === 0 ? 5 : i % 3 === 0 ? 3.5 : 2.6;
+      const halo = i === 0 ? `<circle class="atlas-halo" cx="${p.x}" cy="${p.y}" r="8"/>` : '';
+      return halo + `<polygon points="${this.starPoly(p.x, p.y, r)}"/>`;
+    }).join('');
+    return `<svg class="night-glyph" viewBox="0 0 160 100" aria-hidden="true">
+      <g class="atlas-graticule"><ellipse cx="80" cy="50" rx="67" ry="39"/>
+        <path d="M8 50h144M80 6v88M18 74Q72 12 143 30" /></g>
+      <path class="atlas-thread" d="${links}"/><g class="atlas-stars">${stars}</g></svg>`;
   }
 
   private goHome(saveIfPlaying: boolean): void {
@@ -513,26 +500,6 @@ export class KintsugiApp {
       danger.textContent = turns === null ? '' : `夜明けまで ${turns}手`;
     }
 
-    const crestStrip = this.frame.querySelector('#ability-crest-strip') as HTMLElement | null;
-    if (crestStrip) {
-      const wasVisible = crestStrip.style.display === 'flex';
-      const visibleBadges = hud.acquiredBadges.filter(badge => badge.id !== 'pearl_surge');
-      if (visibleBadges.length > 0 && !atShop) {
-        crestStrip.style.display = 'flex';
-        crestStrip.innerHTML = visibleBadges
-          .map(
-            (b) =>
-              `<span class="crest-chip">${b.shortCrest}<em>${RANK_MARKS[b.rank] ?? b.rank}</em></span>`
-          )
-          .join('');
-      } else {
-        crestStrip.style.display = 'none';
-      }
-      if ((crestStrip.style.display === 'flex') !== wasVisible) {
-        requestAnimationFrame(() => this.fitStage());
-      }
-    }
-
     const gStrip = this.frame.querySelector('#guardian-strip') as HTMLElement | null;
     const gSub = this.frame.querySelector('#guardian-sub') as HTMLElement | null;
     const gFill = this.frame.querySelector('#guardian-fill') as HTMLElement | null;
@@ -756,21 +723,17 @@ export class KintsugiApp {
         .join(' ');
       const kicker = grand ? '大ボス' : mid ? '中ボス' : bp.archetype === 'CONSTELLATION' ? '星座' : '';
       blocks.push(`
-        <button class="${cls}" data-night="${n}" ${open ? '' : 'disabled'} data-testid="night-${n}">
-          ${cleared ? this.figureSvg(n, 156, 92) : '<span class="night-glyph-empty"></span>'}
-          <em>${this.cap(n)}</em>
-          <strong>${open ? bp.title : '—'}</strong>
-          <span>${nextLocked ? `「${getStageBlueprint(n - 1).title}」を縫うと開く` : kicker}</span>
-          ${best ? `<b>${best}</b>` : ''}
+        <button class="${cls}" data-season="${bp.season}" data-night="${n}" ${open ? '' : 'disabled'} data-testid="night-${n}">
+          <span class="atlas-window">${this.figureSvg(n, open)}</span>
+          <span class="atlas-caption"><em>${this.cap(n)}${cleared ? ' · 縫了' : ''}</em>
+            <strong>${open ? bp.title : '未解放'}</strong>
+            ${open ? `<small lang="la">${bp.latin}</small>` : ''}
+            ${nextLocked ? `<span>「${getStageBlueprint(n - 1).title}」を縫うと開く</span>` : open && kicker ? `<span>${kicker}</span>` : ''}
+            ${best ? `<b>最大 ${best} コンボ</b>` : ''}
+          </span>
         </button>
       `);
     }
-
-    const latest = this.record.highestCleared;
-    const latestBp = latest > 0 ? getStageBlueprint(latest) : null;
-    const hero = latestBp
-      ? `<div class="atlas-hero">${this.figureSvg(latest, 280, 150, 'hero-glyph')}<div class="atlas-hero-cap">${this.cap(latest)}　${latestBp.title}</div></div>`
-      : '';
 
     this.renderMenuHost(`
       <div class="menu-sheet" data-testid="night-select">
@@ -779,8 +742,6 @@ export class KintsugiApp {
           <div class="menu-title">図譜</div>
           <div class="menu-spacer"></div>
         </div>
-        <p class="menu-lead">縫い終わった図だけ、星の形が残る。</p>
-        ${hero}
         <div class="night-grid atlas-index">${blocks.join('')}</div>
       </div>
     `);

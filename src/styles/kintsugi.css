@@ -122,27 +122,8 @@ body {
   color: var(--lamp);
 }
 
-.ability-crest-strip {
-  display: none;
-  padding: 3px 16px 6px;
-  gap: 10px;
-  flex-wrap: wrap;
-  background: var(--chrome);
-  z-index: 10;
-}
 
-.crest-chip {
-  font-family: var(--display);
-  font-size: 11px;
-  color: var(--lamp);
-}
 
-.crest-chip em {
-  font-family: var(--ui);
-  font-style: italic;
-  margin-left: 3px;
-  opacity: 0.7;
-}
 
 .guardian-strip {
   display: none;
@@ -501,39 +482,15 @@ a.home-link {
   color: var(--ink);
 }
 
-.night-glyph,
-.clear-glyph,
-.hero-glyph {
+.clear-glyph {
   display: block;
   width: 100%;
   height: auto;
   overflow: visible;
 }
-.night-glyph-empty {
-  display: block;
-  width: 100%;
-  height: 28px;
-}
 .clear-glyph {
   margin: 10px auto 2px;
   max-width: 248px;
-}
-.atlas-hero {
-  margin: 4px 0 14px;
-  padding: 8px 8px 10px;
-  border: 1px solid var(--line);
-  background: #efe4cc;
-}
-.atlas-hero-cap {
-  margin-top: 6px;
-  text-align: center;
-  font-size: 13px;
-  letter-spacing: 0.16em;
-  color: var(--ink);
-}
-.hero-glyph {
-  margin: 0 auto;
-  max-width: 280px;
 }
 
 @keyframes stitch-draw {
@@ -1181,7 +1138,7 @@ a.home-link {
   max-width: none; height: 100dvh; max-height: none;
   background: transparent; box-shadow: none; outline: none;
 }
-.top-margin, .bottom-margin, .ability-crest-strip, .guardian-strip {
+.top-margin, .bottom-margin, .guardian-strip {
   background: transparent; border: 0;
 }
 .map-menu .bottom-margin { display: none; }
@@ -1261,8 +1218,6 @@ a.home-link {
   font: 600 19px var(--display); letter-spacing: .06em; color: #352918;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.ability-crest-strip { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; gap: 12px; }
-.crest-chip { color: #604a2b; }
 .guardian-strip { padding-block: 2px 5px; }
 .bottom-margin {
   flex: none; height: calc(42px + env(safe-area-inset-bottom, 0px));
@@ -1285,3 +1240,35 @@ a.home-link {
   .bottom-margin, .top-margin { padding-inline: 9px; }
   .bottom-right-group { gap: 2px; }
 }
+
+/* Inked observation plates, mounted on the atlas paper. */
+.night-grid.atlas-index { gap: 12px 9px; grid-auto-rows: max-content; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+.atlas-season { font-size: 16px; padding-bottom: 6px; border-color: #97784d; }
+.night-cell {
+  --sky: #243846; --horizon: #485962; --thread: #e8c88d;
+  gap: 0; min-width: 0; padding: 0; overflow: hidden;
+  border: 1px solid #9e865e; background: #f2e6cf;
+}
+.night-cell[data-season="spring"] { --sky: #263d39; --horizon: #56675a; }
+.night-cell[data-season="summer"] { --sky: #252f4a; --horizon: #515878; }
+.night-cell[data-season="autumn"] { --sky: #43323b; --horizon: #70555c; }
+.night-cell:focus-visible { outline: 2px solid #673e21; outline-offset: -2px; }
+.night-cell .atlas-window {
+  display: grid; place-items: center; width: 100%; background: radial-gradient(ellipse at 85% 110%,var(--horizon),var(--sky) 84%);
+}
+.night-glyph { width: 100%; height: 78px; overflow: hidden; }
+.atlas-graticule { fill: none; stroke: #fff4da; stroke-width: .6; opacity: .32; }
+.atlas-thread { fill: none; stroke: var(--thread); stroke-width: 1.25; stroke-linejoin: round; }
+.atlas-stars { fill: #fff2cc; }
+.atlas-halo { fill: none; stroke: var(--thread); stroke-width: .8; }
+.night-cell .atlas-caption { display: grid; gap: 2px; padding: 7px 9px 9px; font: normal 13px var(--display); }
+.atlas-caption small { font: 10px Georgia, serif; letter-spacing: .09em; color: #665537; overflow-wrap: anywhere; }
+.night-cell strong { font-size: 17px; line-height: 1.25; }
+.night-cell .atlas-caption span, .night-cell em, .night-cell b { color: #604b30; font-style: normal; }
+.night-cell.locked { opacity: 1; background: #e6d9bf80; border-color: #ae9975; }
+.locked .atlas-window { background: #d1c4a8; }
+.locked .atlas-graticule { stroke: #695638; }
+.locked .atlas-stars { fill: #756343; }
+.night-cell.boss { grid-column: 1 / -1; flex-direction: row; align-items: stretch; }
+.night-cell.boss .atlas-window { width: 52%; }
+.night-cell.boss .atlas-caption { align-content: center; }
