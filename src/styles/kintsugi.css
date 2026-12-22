@@ -1265,7 +1265,7 @@ a.home-link {
 .crest-chip { color: #604a2b; }
 .guardian-strip { padding-block: 2px 5px; }
 .bottom-margin {
-  flex: none; height: calc(60px + env(safe-area-inset-bottom, 0px));
+  flex: none; height: calc(42px + env(safe-area-inset-bottom, 0px));
   gap: 8px; padding-inline: 16px;
 }
 .turn-info { min-width: 0; display: grid; gap: 2px; }
@@ -1273,8 +1273,10 @@ a.home-link {
 .slash-seal { color: #5a462c; font: 12px var(--display); gap: 4px; }
 .slash-pips:empty { display: none; }
 .bottom-right-group { flex: none; gap: 6px; }
-.ff-btn { height: 44px; min-width: 44px; border: 0; outline: 0; background: transparent; letter-spacing: 0; }
-.ff-btn.active { background: #60492c; color: #fff5dd; }
+.slash-seal:has(.slash-pips:empty):has(#hud-guidance:empty) { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .ff-btn.active .ff-chevrons i { animation: none; }
+}
 .breach-note { font: 600 13px var(--display); color: #725021; white-space: nowrap; }
 .breach-note[data-turns="2"] { color: #833b1a; }
 .breach-note[data-turns="1"] { color: #86251b; border-bottom: 2px solid; }

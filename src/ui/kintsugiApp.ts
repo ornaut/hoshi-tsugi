@@ -151,7 +151,7 @@ export class KintsugiApp {
           </div>
           <div class="bottom-right-group">
             <span class="breach-note" id="hud-danger" role="status"></span>
-            <button class="ff-btn" id="btn-ff" data-testid="btn-ff" type="button" title="時を急ぐ">
+            <button class="ff-btn" id="btn-ff" data-testid="btn-ff" type="button" aria-label="早送り" title="早送り">
               <span class="ff-chevrons" aria-hidden="true"><i></i><i></i></span>
               <span class="ff-cap">流</span>
             </button>
@@ -510,15 +510,16 @@ export class KintsugiApp {
     const turns = active ? hud.dangerTurns : null;
     if (danger && danger.dataset.turns !== String(turns)) {
       danger.dataset.turns = String(turns);
-      danger.textContent = turns === null ? '' : `到達まで ${turns}手`;
+      danger.textContent = turns === null ? '' : `夜明けまで ${turns}手`;
     }
 
     const crestStrip = this.frame.querySelector('#ability-crest-strip') as HTMLElement | null;
     if (crestStrip) {
       const wasVisible = crestStrip.style.display === 'flex';
-      if (hud.acquiredBadges.length > 0 && !atShop) {
+      const visibleBadges = hud.acquiredBadges.filter(badge => badge.id !== 'pearl_surge');
+      if (visibleBadges.length > 0 && !atShop) {
         crestStrip.style.display = 'flex';
-        crestStrip.innerHTML = hud.acquiredBadges
+        crestStrip.innerHTML = visibleBadges
           .map(
             (b) =>
               `<span class="crest-chip">${b.shortCrest}<em>${RANK_MARKS[b.rank] ?? b.rank}</em></span>`
@@ -577,11 +578,11 @@ export class KintsugiApp {
         guideEl.textContent = '縫った';
       } else if (hud.phase === 'AIMING' || hud.phase === 'TRANSITION') {
         seal.classList.remove('ready');
-        guideEl.textContent = hud.stage === 1 ? '数字の星を狙う・蝕は壊れない' : '星へ線を引き、放つ';
+        guideEl.textContent = hud.stage === 1 ? '数字の星を狙う・蝕は壊れない' : '';
       } else if (hud.phase === 'FLIGHT') {
         if (!hud.hasSlashAbility) {
           seal.classList.remove('ready');
-          guideEl.textContent = '星を縫う';
+          guideEl.textContent = '';
         } else if (hud.slashesLeft > 0) {
           seal.classList.add('ready');
           guideEl.textContent = '図を叩いて金線';
@@ -597,7 +598,7 @@ export class KintsugiApp {
       ffBtn.classList.toggle('active', hud.fastForward);
       const cap = ffBtn.querySelector('.ff-cap');
       ffBtn.setAttribute('aria-pressed', String(hud.fastForward));
-      if (cap) cap.textContent = '早送り';
+      if (cap) cap.textContent = hud.fastForward ? '迅' : '流';
     }
 
     if (chainEl) {
